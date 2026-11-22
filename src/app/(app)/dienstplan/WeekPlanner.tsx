@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import {
   EMPLOYMENT_LABEL,
+  ROSTER_SITES,
   SHIFT_PRESETS,
   formatHours,
   formatTime,
@@ -32,6 +33,8 @@ interface Props {
   availability: AvailabilityDay[];
   absences: Absence[];
   violations: Violation[];
+  /** The same people's shifts at the other site this week (they count towards the weekly hours). */
+  elsewhere?: (Shift & { site: string })[];
   editable: boolean;
   /** The running week, already under way: only single shifts change, from today on. */
   running?: boolean;
@@ -129,6 +132,9 @@ export function WeekPlanner(props: Props) {
   const absenceOn = (userId: string, date: string) => props.absences.find((a) => a.userId === userId && a.startDate <= date && date <= a.endDate);
   const availOn = (userId: string, date: string) => props.availability.find((a) => a.userId === userId && a.date === date);
   const open = props.shifts.filter((s) => s.userId === null);
+  const elsewhere = props.elsewhere ?? [];
+  const siteName = (id: string) => ROSTER_SITES.find((x) => x.id === id)?.name ?? id;
+  const elsewhereOn = (userId: string, date: string) => elsewhere.filter((s) => s.userId === userId && s.date === date).sort((a, b) => a.startMin - b.startMin);
 
   const blank = (userId: string | null, date: string): Editing => ({ userId, date, start: '10:30', end: '14:30', breakMin: '0', station: stations[0]?.name ?? '', roleLabel: '' });
   const edit = (s: Shift): Editing => ({ id: s.id, userId: s.userId, date: s.date, start: formatTime(s.startMin), end: formatTime(s.endMin), breakMin: String(s.breakMin), station: s.station, roleLabel: s.roleLabel ?? '' });
@@ -376,7 +382,11 @@ export function WeekPlanner(props: Props) {
           </thead>
           <tbody>
             {props.people.map((person) => {
-              const minutes = personWeekMinutes(props.shifts, person.userId);
+              const here = personWeekMinutes(props.shifts, person.userId);
+              const otherSites = [...new Set(elsewhere.filter((s) => s.userId === person.userId).map((s) => s.site))];
+              const there = otherSites.map((id) => ({ id, minutes: personWeekMinutes(elsewhere.filter((s) => s.site === id), person.userId) }));
+              // the weekly total over every site: that is what the contract target is about
+              const minutes = here + there.reduce((n, x) => n + x.minutes, 0);
               const target = person.pensumPercent ? weeklyTargetCorridor(person.pensumPercent) : null;
               const off = target && (minutes < target.minMin || minutes > target.maxMin);
               return (
@@ -398,6 +408,17 @@ export function WeekPlanner(props: Props) {
                         <div className="min-h-[34px] space-y-0.5">
                           {absence && <div className="rounded bg-navy/80 px-1 text-[10px] font-semibold text-white">{absence.type === 'VACATION' ? t('Ferien') : absence.type === 'SICK' ? t('Krank') : t('Abwesend')}</div>}
                           {list.map(chip)}
+                          {elsewhereOn(person.userId, d).map((s) => (
+                            <div
+                              key={s.id}
+                              onClick={(e) => e.stopPropagation()}
+                              className="rounded border border-dashed border-charcoal-muted/50 px-1 py-0.5 text-[11px] leading-tight text-charcoal-muted"
+                              title={t('Schicht in {site} – dort planen', { site: siteName(s.site) })}
+                            >
+                              {formatTime(s.startMin)}–{formatTime(s.endMin)}
+                              <span className="block">{t('in {site}', { site: siteName(s.site) })}</span>
+                            </div>
+                          ))}
                           {props.editable && !absence && list.length === 0 && av?.kind === 'UNAVAILABLE' && <div className="text-[10px] text-brand-600">{t('nicht verfügbar')}</div>}
                           {props.editable && !absence && list.length === 0 && av?.kind === 'AVAILABLE' && (
                             <div className="text-[10px] text-ok-500">{av.fromMin !== null ? `${formatTime(av.fromMin)}–${formatTime(av.toMin!)}` : t('verfügbar')}</div>
@@ -408,6 +429,14 @@ export function WeekPlanner(props: Props) {
                   })}
                   <td className={`border-l border-t border-surface-line p-1 text-right align-top text-xs ${off ? 'font-bold text-brand-600' : ''}`}>
                     {formatHours(minutes)}
+                    {there.length > 0 && (
+                      <div className="font-normal text-charcoal-muted">
+                        {t('hier')} {formatHours(here)}
+                        {there.map((x) => (
+                          <span key={x.id}> · {siteName(x.id)} {formatHours(x.minutes)}</span>
+                        ))}
+                      </div>
+                    )}
                     {target && <div className="font-normal text-charcoal-muted">{t('Ziel')} {formatHours(target.minMin)}–{formatHours(target.maxMin)}</div>}
                   </td>
                 </tr>

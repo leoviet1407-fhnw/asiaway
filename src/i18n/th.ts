@@ -5,6 +5,9 @@
 import { PATTERNS } from './en';
 
 export const TH: Record<string, string> = {
+  "hier": "ที่นี่",
+  "in {site}": "ที่ {site}",
+  "Schicht in {site} – dort planen": "กะที่ {site} – จัดตารางที่นั่น",
   "Neuen Link erstellen? Der alte Link funktioniert dann nicht mehr; im Kalender neu verbinden.": "สร้างลิงก์ใหม่? ลิงก์เดิมจะใช้ไม่ได้ ต้องเชื่อมต่อปฏิทินใหม่",
   "Link erneuern": "สร้างลิงก์ใหม่",
   "Der Link ist persönlich – nicht weitergeben.": "ลิงก์นี้เป็นของคุณคนเดียว – อย่าส่งต่อ",

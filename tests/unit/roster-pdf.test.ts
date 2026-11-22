@@ -26,6 +26,16 @@ describe('roster PDF', () => {
     expect((await PDFDocument.load(pdf)).getPageCount()).toBe(2);
   });
 
+  it('counts and shows the shifts a person works at the other site', async () => {
+    const pdf = await renderRosterPdf({
+      siteId: 'oerlikon', siteName: 'Oerlikon', weekStart: '2026-12-21', people: [person('Ben', { employmentType: 'PART_TIME', pensumPercent: 80 })],
+      shifts: [shift('1', 'Ben', '2026-12-22', 630, 870, 'Service')],
+      elsewhere: [{ ...shift('2', 'Ben', '2026-12-21', 1050, 1320), site: 'winterthur', siteName: 'Winterthur', siteShort: 'Winti' }],
+      generatedAt: new Date(), status: 'PUBLISHED',
+    });
+    expect((await PDFDocument.load(pdf)).getPageCount()).toBe(2);
+  });
+
   it('renders an empty published week and a week without people', async () => {
     const a = await renderRosterPdf({ siteId: 'oerlikon', siteName: 'Oerlikon', weekStart: '2026-12-28', people, shifts: [], generatedAt: new Date(), status: 'PUBLISHED' });
     const b = await renderRosterPdf({ siteId: 'oerlikon', siteName: 'Oerlikon', weekStart: '2026-12-28', people: [], shifts: [], generatedAt: new Date() });

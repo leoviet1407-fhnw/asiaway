@@ -223,8 +223,8 @@ describe('roster service', () => {
   });
 
   it('copies a week into an empty one', async () => {
-    expect(await copyWeek(db, planner, 'winterthur', '2026-11-30')).toBe(1);
-    await expect(copyWeek(db, planner, 'winterthur', '2026-11-30')).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(await copyWeek(db, planner, 'winterthur', '2026-11-30', now)).toBe(1);
+    await expect(copyWeek(db, planner, 'winterthur', '2026-11-30', now)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
   });
 
   it('lets staff report availability for any day that has not passed, and the planner any day', async () => {
@@ -318,6 +318,17 @@ describe('roster service', () => {
     // The same person on two sites on one day: Oerlikon lunch, Winterthur dinner works
     await saveShift(db, planner, { site: 'oerlikon', date: mon, userId: id, startMin: t('10:30'), endMin: t('14:30'), breakMin: 0, station: 'Service', roleLabel: null });
     await saveShift(db, planner, { site: 'winterthur', date: mon, userId: id, startMin: t('17:30'), endMin: t('22:00'), breakMin: 0, station: 'EG Thai', roleLabel: null });
+    // Each site's week shows the shifts at the other site too, so the weekly hours are the total
+    const oerView = await getWeekView(db, planner, 'oerlikon', mon);
+    expect(oerView.shifts.filter((s) => s.userId === id)).toHaveLength(1);
+    expect(oerView.elsewhere.filter((s) => s.userId === id).map((s) => [s.site, s.startMin])).toEqual([['winterthur', t('17:30')]]);
+    expect((await getWeekView(db, planner, 'winterthur', mon)).elsewhere.filter((s) => s.userId === id).map((s) => s.site)).toEqual(['oerlikon']);
+    // Staff only see the other site's shifts once that week is published there
+    const self = (await loadPrincipalForUser(db, id))!;
+    await publishWeek(db, planner, 'oerlikon', mon);
+    expect((await getWeekView(db, self, 'oerlikon', mon)).elsewhere).toEqual([]);
+    await publishWeek(db, planner, 'winterthur', mon);
+    expect((await getWeekView(db, self, 'oerlikon', mon)).elsewhere.filter((s) => s.userId === id)).toHaveLength(1);
     // A one-site person may not be put on the other site
     await expect(saveShift(db, planner, { site: 'winterthur', date: mon, userId: (await listTeam(db, 'oerlikon')).find((m) => m.userId !== id)!.userId, startMin: t('10:30'), endMin: t('14:30'), breakMin: 0, station: 'EG Thai', roleLabel: null })).rejects.toThrow();
     // The saved profile gives the login access to both sites' restaurants

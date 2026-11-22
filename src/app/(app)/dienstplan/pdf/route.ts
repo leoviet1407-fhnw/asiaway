@@ -28,6 +28,10 @@ export async function GET(request: Request) {
       weekStart: week,
       people: view.people,
       shifts: view.shifts,
+      elsewhere: view.elsewhere.map((s) => {
+        const other = ROSTER_SITES.find((x) => x.id === s.site);
+        return { ...s, siteName: other?.name ?? s.site, siteShort: other?.shortName ?? s.site };
+      }),
       generatedAt: new Date(),
       status: view.status,
       absences: view.absences,

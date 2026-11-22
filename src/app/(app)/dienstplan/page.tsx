@@ -164,6 +164,7 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
             availability={view.availability}
             absences={view.absences}
             violations={view.violations}
+            elsewhere={view.elsewhere}
             editable={planner && !over}
             running={running}
             lockedBefore={today}

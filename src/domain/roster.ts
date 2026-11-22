@@ -103,13 +103,15 @@ export const EMPLOYMENT_LABEL: Record<EmploymentType, string> = {
 export interface RosterSite {
   readonly id: string;
   readonly name: string;
+  /** For narrow places, e.g. the hours box on the PDF. */
+  readonly shortName: string;
   /** The restaurants (locations) belonging to this site. */
   readonly locationIds: readonly string[];
 }
 
 export const ROSTER_SITES: readonly RosterSite[] = [
-  { id: 'oerlikon', name: 'Oerlikon', locationIds: ['oerlikon'] },
-  { id: 'winterthur', name: 'Winterthur', locationIds: ['winti-vn', 'winti-th'] },
+  { id: 'oerlikon', name: 'Oerlikon', shortName: 'Oerlikon', locationIds: ['oerlikon'] },
+  { id: 'winterthur', name: 'Winterthur', shortName: 'Winti', locationIds: ['winti-vn', 'winti-th'] },
 ];
 
 export function siteOfLocation(locationId: string): RosterSite | undefined {

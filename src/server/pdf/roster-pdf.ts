@@ -74,6 +74,8 @@ export interface RosterPdfInput {
   weekStart: string;
   people: readonly RosterPerson[];
   shifts: readonly Shift[];
+  /** The same people's shifts at the other site(s) this week: they count towards the weekly hours. */
+  elsewhere?: readonly (Shift & { site: string; siteName?: string; siteShort?: string })[];
   generatedAt: Date;
   /** A draft gets an "ENTWURF" watermark. */
   status?: 'DRAFT' | 'PUBLISHED';
@@ -243,7 +245,10 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
 
   // ---- Page 2: plan by person ------------------------------------------------------------
   const byPerson = orderPeople(input.people);
-  const minutesOf = (id: string) => input.shifts.filter((s) => s.userId === id).reduce((n, s) => n + shiftNetMinutes(s), 0);
+  const minutesHere = (id: string) => input.shifts.filter((s) => s.userId === id).reduce((n, s) => n + shiftNetMinutes(s), 0);
+  const elsewhereOf = (id: string) => (input.elsewhere ?? []).filter((s) => s.userId === id);
+  // the weekly hours over every site: that is what the contract target is about
+  const minutesOf = (id: string) => minutesHere(id) + elsewhereOf(id).reduce((n, s) => n + shiftNetMinutes(s), 0);
   const absenceOn = (id: string, date: string) => absences.find((a) => a.userId === id && a.startDate <= date && date <= a.endDate);
   {
     let page = newPage('Dienstplan · Mitarbeitende');
@@ -264,7 +269,9 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
       const mine = input.shifts.filter((s) => s.userId === person.userId);
       const cell = (d: string, lunch: boolean) => mine.filter((s) => s.date === d && isLunch(s.startMin) === lunch).sort((a, b) => a.startMin - b.startMin);
       const most = Math.max(1, ...dates.flatMap((d) => [cell(d, true).length, cell(d, false).length]));
-      const rowH = Math.max(22, most * 9 + 8);
+      const abroad = elsewhereOf(person.userId);
+      // a little taller when the hours box also says how much is worked at the other site
+      const rowH = Math.max(abroad.length > 0 ? 28 : 22, most * 9 + 8);
       if (y - rowH < bottom + 30) {
         page = newPage('Dienstplan · Mitarbeitende (Fortsetzung)');
         y = headerFor(page);
@@ -278,13 +285,21 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
       box(page, M + nameW + contractW, y - rowH, hoursW, rowH, PAPER);
       const worked = minutesOf(person.userId);
       const hx = M + nameW + contractW + 3;
-      text(page, worked > 0 ? hoursText(worked) : '–', hx, y - rowH / 2 + 1, 7.5, bold, worked > 0 ? NAVY : FAINT);
+      // with shifts at the other site: the total on top, then what of it is worked there
+      const lift = abroad.length > 0 ? 3 : 0;
+      text(page, worked > 0 ? hoursText(worked) : '–', hx, y - rowH / 2 + 1 + lift, 7.5, bold, worked > 0 ? NAVY : FAINT);
+      if (abroad.length > 0) {
+        const names = [...new Set(abroad.map((s) => s.siteShort ?? s.siteName ?? s.site))];
+        const note = `davon ${hoursText(abroad.reduce((n, s) => n + shiftNetMinutes(s), 0))} ${names.join(', ')}`;
+        text(page, fit(note, regular, 5, hoursW - 4), hx, y - rowH / 2 - 4, 5, regular, FAINT);
+      }
       if (hasPensum) {
         const c = weeklyTargetCorridor(person.pensumPercent!);
         const tone = worked < c.minMin ? WARN : worked > c.maxMin ? RED : OK;
         const barW = hoursW - 8;
-        page.drawRectangle({ x: hx, y: y - rowH / 2 - 8, width: barW, height: 3, color: rgb(0.85, 0.85, 0.83) });
-        page.drawRectangle({ x: hx, y: y - rowH / 2 - 8, width: Math.min(barW, (worked / (c.maxMin * 1.15)) * barW), height: 3, color: tone });
+        const barY = y - rowH / 2 - (abroad.length > 0 ? 10 : 8);
+        page.drawRectangle({ x: hx, y: barY, width: barW, height: 3, color: rgb(0.85, 0.85, 0.83) });
+        page.drawRectangle({ x: hx, y: barY, width: Math.min(barW, (worked / (c.maxMin * 1.15)) * barW), height: 3, color: tone });
       }
       dates.forEach((d, i) => {
         const x0 = M + labelW + i * 2 * colW;
@@ -300,7 +315,13 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
           const list = cell(d, lunch);
           if (list.length === 0) {
             box(page, x, y - rowH, colW, rowH, GREY);
-            centered(page, '-', x + colW / 2, y - rowH / 2 - 2, 7, regular, FAINT);
+            const there = abroad.filter((s) => s.date === d && isLunch(s.startMin) === lunch);
+            if (there.length > 0) {
+              // working at the other site: shown in grey so nobody plans the person twice
+              const o = there[0]!;
+              centered(page, `${formatTime(o.startMin)} - ${formatTime(o.endMin)}`, x + colW / 2, y - rowH / 2 + 1, 5.6, regular, FAINT);
+              centered(page, fit(`in ${o.siteName ?? o.site}`, regular, 4.8, colW - 4), x + colW / 2, y - rowH / 2 - 5, 4.8, regular, FAINT);
+            } else centered(page, '-', x + colW / 2, y - rowH / 2 - 2, 7, regular, FAINT);
           }
           list.forEach((s, k) => {
             const st = stationOf(s.station);

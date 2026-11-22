@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte, ne } from 'drizzle-orm';
 import { domainError } from '../../domain/errors';
 import { isAdmin, isPlanner, type Principal } from '../../domain/roles';
 import { weekStatus, weeksOfMonth, weeksToCheck } from '../../domain/availability';
@@ -255,9 +255,16 @@ export interface WeekView {
   availability: AvailabilityDay[];
   absences: Absence[];
   violations: Violation[];
+  /**
+   * The same people's shifts at the other site(s) this week, so their weekly hours are the
+   * total of both restaurants. Staff only see those of published weeks.
+   */
+  elsewhere: ElsewhereShift[];
   /** Staff cannot see a week the planner has not published. */
   hidden: boolean;
 }
+
+export type ElsewhereShift = Shift & { site: string };
 
 export async function getWeekView(db: AppDatabase, p: Principal, siteId: string, weekStart: string): Promise<WeekView> {
   await requireSite(db, p, siteId);
@@ -269,11 +276,21 @@ export async function getWeekView(db: AppDatabase, p: Principal, siteId: string,
   // people who have left (last working day before this week) are no longer shown in the week
   const people = await listTeam(db, siteId, { asOf: weekStart });
   if (!planner && status !== 'PUBLISHED') {
-    return { site: siteId, weekStart, status, publishedAt: null, people, shifts: [], availability: [], absences: [], violations: [], hidden: true };
+    return { site: siteId, weekStart, status, publishedAt: null, people, shifts: [], availability: [], absences: [], violations: [], elsewhere: [], hidden: true };
   }
   const rows = await db.select().from(shifts).where(and(eq(shifts.site, siteId), gte(shifts.workDate, dates[0]!), lte(shifts.workDate, dates[6]!)));
   const weekShifts = rows.map(toShift);
   const ids = people.map((x) => x.userId);
+  // Shifts of the same people at another site: they count towards the weekly hours shown here
+  const otherRows = ids.length ? await db.select().from(shifts).where(and(inArray(shifts.userId, ids), ne(shifts.site, siteId), gte(shifts.workDate, dates[0]!), lte(shifts.workDate, dates[6]!))) : [];
+  let visibleOther = otherRows;
+  if (!planner && otherRows.length > 0) {
+    const published = new Set(
+      (await db.select({ site: rosterWeeks.site }).from(rosterWeeks).where(and(eq(rosterWeeks.weekStart, weekStart), eq(rosterWeeks.status, 'PUBLISHED')))).map((w) => w.site),
+    );
+    visibleOther = otherRows.filter((r) => published.has(r.site));
+  }
+  const elsewhere: ElsewhereShift[] = visibleOther.map((r) => ({ ...toShift(r), site: r.site }));
   const abs = (await listAbsences(db, ids, dates[0]!, dates[6]!)).map((a) => ({ id: a.id, userId: a.userId, startDate: a.startDate, endDate: a.endDate, type: a.type as AbsenceType }));
   let avail: AvailabilityDay[] = [];
   let violations: Violation[] = [];
@@ -328,7 +345,7 @@ export async function getWeekView(db: AppDatabase, p: Principal, siteId: string,
       }
     }
   }
-  return { site: siteId, weekStart, status, publishedAt: week?.publishedAt ?? null, people, shifts: weekShifts, availability: avail, absences: abs, violations, hidden: false };
+  return { site: siteId, weekStart, status, publishedAt: week?.publishedAt ?? null, people, shifts: weekShifts, availability: avail, absences: abs, violations, elsewhere, hidden: false };
 }
 
 export interface SaveShiftInput {
