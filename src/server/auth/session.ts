@@ -3,7 +3,7 @@ import { and, eq, gt, sql } from 'drizzle-orm';
 import { domainError } from '../../domain/errors';
 import type { Principal, Role } from '../../domain/roles';
 import type { AppDatabase } from '../db/client';
-import { loginAttempts, sessions, userRoles, users } from '../db/schema';
+import { loginAttempts, oauthTokens, sessions, userRoles, users } from '../db/schema';
 import { DUMMY_HASH, hashPassword, verifyPassword } from './password';
 
 /**
@@ -87,7 +87,7 @@ export async function principalFromToken(
   return loadPrincipalForUser(db, session.userId);
 }
 
-/** Changes the signed-in user's own password. All their other sessions are ended. */
+/** Changes the signed-in user's own password. All their other sessions and assistant tokens are ended. */
 export async function changePassword(db: AppDatabase, userId: string, current: string, next: string, keepToken?: string): Promise<void> {
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!user || !(await verifyPassword(current, user.passwordHash))) throw domainError('UNAUTHENTICATED', 'Das aktuelle Passwort ist falsch.');
@@ -97,4 +97,6 @@ export async function changePassword(db: AppDatabase, userId: string, current: s
   const others = await db.select({ h: sessions.tokenHash }).from(sessions).where(eq(sessions.userId, userId));
   const keep = keepToken ? hashToken(keepToken) : null;
   for (const o of others) if (o.h !== keep) await db.delete(sessions).where(eq(sessions.tokenHash, o.h));
+  // Connected AI assistants must sign in again too
+  await db.delete(oauthTokens).where(eq(oauthTokens.userId, userId));
 }

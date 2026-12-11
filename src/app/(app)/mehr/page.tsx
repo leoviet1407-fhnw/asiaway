@@ -4,6 +4,9 @@ import { Icon, type IconName } from '@/components/Icon';
 import { requirePrincipal } from '@/server/auth/current';
 import { logoutAction } from '../../actions';
 import { PasswordForm } from './PasswordForm';
+import { AssistantCard } from './AssistantCard';
+import { listConnections } from '@/server/auth/oauth';
+import { db } from '@/server/db';
 import { LanguageSwitch } from '@/i18n/LanguageSwitch';
 import { getT } from '@/i18n/server';
 
@@ -15,6 +18,7 @@ export async function generateMetadata() {
 export default async function MorePage() {
   const t = await getT();
   const p = await requirePrincipal();
+  const connections = await listConnections(await db(), p.userId);
   const items: { href: string; label: string; text: string; icon: IconName }[] = [
     { href: '/artikel', label: t('Artikel'), text: t('Artikelliste, Barcodes, Preise'), icon: 'box' },
     ...(isOrderer(p) || isAdmin(p) ? [{ href: '/lieferanten', label: t('Lieferanten'), text: t('Kontakte, Liefertage, Mindestbestellung'), icon: 'truck' as const }] : []),
@@ -48,6 +52,7 @@ export default async function MorePage() {
         <span className="font-semibold text-navy">Deutsch / English / ไทย</span>
         <LanguageSwitch />
       </div>
+      <AssistantCard connections={connections.map((c) => ({ name: c.name, since: c.since.toISOString().slice(0, 10) }))} />
       <PasswordForm />
       <form action={logoutAction}>
         <button className="btn-secondary w-full">{t('Abmelden (')}{p.name})</button>

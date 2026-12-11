@@ -13,6 +13,8 @@ import { messageFor } from '@/lib/messages';
 import { getT } from '@/i18n/server';
 import { LANG_COOKIE, normalizeLang, type Lang } from '@/i18n/translate';
 import { requirePrincipal } from '@/server/auth/current';
+import { revokeAll } from '@/server/auth/oauth';
+import { audit } from '@/server/audit';
 import { resetCalendarToken } from '@/server/services/calendar-service';
 import { SESSION_COOKIE, SESSION_DAYS, changePassword, login, logout } from '@/server/auth/session';
 import { db } from '@/server/db';
@@ -96,6 +98,9 @@ function isRedirect(error: unknown): boolean {
 export async function loginAction(_prev: { error?: string } | undefined, form: FormData): Promise<{ error?: string }> {
   const email = String(form.get('email') ?? '');
   const password = String(form.get('password') ?? '');
+  // Back to where the person came from (e.g. the sign-in for Claude/ChatGPT); only paths inside the app
+  const next = String(form.get('next') ?? '');
+  const target = /^\/(?!\/)[^\\]*$/.test(next) ? next : '/';
   try {
     const { token } = await login(await db(), email, password);
     (await cookies()).set(SESSION_COOKIE, token, {
@@ -109,7 +114,7 @@ export async function loginAction(_prev: { error?: string } | undefined, form: F
     if (error instanceof DomainError && error.code === 'UNAUTHENTICATED') return { error: (await getT())('E-Mail oder Passwort ist falsch.') };
     return { error: (await fail(error)).error };
   }
-  redirect('/');
+  redirect(target);
 }
 
 export async function logoutAction(): Promise<void> {
@@ -1082,4 +1087,15 @@ export async function resetCalendarAction(): Promise<void> {
   const p = await requirePrincipal();
   await resetCalendarToken(await db(), p.userId);
   revalidatePath('/dienstplan');
+}
+
+// --- AI assistants (MCP connector) ---------------------------------------------------
+
+/** Ends every token of the signed-in person: Claude / ChatGPT must sign in again. */
+export async function disconnectAssistantsAction(): Promise<void> {
+  const p = await requirePrincipal();
+  const database = await db();
+  const n = await revokeAll(database, p.userId);
+  await audit(database, p.userId, 'mcp.disconnect', 'user', p.userId, { tokens: n });
+  revalidatePath('/mehr');
 }

@@ -4,6 +4,21 @@
  * PATTERNS handle sentences made of fixed words plus numbers and names.
  */
 export const EN: Record<string, string> = {
+  // --- Connecting an AI assistant (MCP) ---
+  "KI-Assistent (Claude, ChatGPT)": "AI assistant (Claude, ChatGPT)",
+  "Kein Assistent verbunden. Anleitung bei der Leitung.": "No assistant connected. Ask the management for the setup steps.",
+  "seit": "since",
+  "Alle Assistenten trennen": "Disconnect all assistants",
+  "möchte auf AsiaWay Staff zugreifen, angemeldet als": "wants to access AsiaWay Staff, signed in as",
+  "Erlauben": "Allow",
+  "KI-Assistent verbinden": "Connect an AI assistant",
+  "Diese Anfrage ist ungültig:": "This request is not valid:",
+  "Der Assistent kann:": "The assistant can:",
+  "Ihre Schichten, Stunden und Ferien lesen": "Read your shifts, hours and holidays",
+  "Ferien und Schichtänderungen anfragen": "Ask for holidays and shift changes",
+  "Dienstpläne lesen und Entwürfe planen (nicht veröffentlichen)": "Read schedules and plan drafts (not publish)",
+  "Er hat genau Ihre Rechte in der App. Trennen können Sie ihn jederzeit unter Mehr.": "It has exactly your rights in the app. You can disconnect it any time under More.",
+
   // --- Staff page, overtime approval ---
   "Ein Tipp öffnet WhatsApp mit dem fertigen Text. Mit Handynummer (Mitarbeiter) geht es direkt an die Person.": "One tap opens WhatsApp with the text ready. With a mobile number (Staff) it goes straight to the person.",
   "Überstunden freigegeben – der Monat ist gesperrt.": "Overtime approved – the month is locked.",

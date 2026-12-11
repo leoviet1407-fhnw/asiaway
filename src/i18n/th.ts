@@ -5,6 +5,21 @@
 import { PATTERNS } from './en';
 
 export const TH: Record<string, string> = {
+  // --- Connecting an AI assistant (MCP) ---
+  "KI-Assistent (Claude, ChatGPT)": "ผู้ช่วย AI (Claude, ChatGPT)",
+  "Kein Assistent verbunden. Anleitung bei der Leitung.": "ยังไม่ได้เชื่อมต่อผู้ช่วย ขอวิธีตั้งค่าจากหัวหน้า",
+  "seit": "ตั้งแต่",
+  "Alle Assistenten trennen": "ยกเลิกการเชื่อมต่อผู้ช่วยทั้งหมด",
+  "möchte auf AsiaWay Staff zugreifen, angemeldet als": "ต้องการเข้าใช้ AsiaWay Staff โดยลงชื่อเข้าใช้เป็น",
+  "Erlauben": "อนุญาต",
+  "KI-Assistent verbinden": "เชื่อมต่อผู้ช่วย AI",
+  "Diese Anfrage ist ungültig:": "คำขอนี้ไม่ถูกต้อง:",
+  "Der Assistent kann:": "ผู้ช่วยสามารถ:",
+  "Ihre Schichten, Stunden und Ferien lesen": "ดูกะงาน ชั่วโมงทำงาน และวันหยุดของคุณ",
+  "Ferien und Schichtänderungen anfragen": "ขอวันหยุดและขอเปลี่ยนกะ",
+  "Dienstpläne lesen und Entwürfe planen (nicht veröffentlichen)": "ดูตารางงานและวางแผนฉบับร่าง (ไม่เผยแพร่)",
+  "Er hat genau Ihre Rechte in der App. Trennen können Sie ihn jederzeit unter Mehr.": "ผู้ช่วยมีสิทธิ์เท่ากับคุณในแอป ยกเลิกการเชื่อมต่อได้ตลอดเวลาที่เมนู เพิ่มเติม",
+
   // --- Staff page, overtime approval ---
   "Ein Tipp öffnet WhatsApp mit dem fertigen Text. Mit Handynummer (Mitarbeiter) geht es direkt an die Person.": "แตะครั้งเดียวเปิด WhatsApp พร้อมข้อความ ถ้ามีเบอร์มือถือ (พนักงาน) จะส่งถึงคนนั้นโดยตรง",
   "Überstunden freigegeben – der Monat ist gesperrt.": "อนุมัติชั่วโมงล่วงเวลาแล้ว – เดือนนี้ถูกล็อก",

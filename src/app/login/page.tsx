@@ -13,9 +13,11 @@ export async function generateMetadata() {
 }
 export const dynamic = 'force-dynamic';
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const t = await getT();
-  if (await currentPrincipal()) redirect('/');
+  const raw = (await searchParams).next ?? '';
+  const next = /^\/(?!\/)[^\\]*$/.test(raw) ? raw : undefined;
+  if (await currentPrincipal()) redirect(next ?? '/');
   const { mode } = await getDatabase();
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-navy p-4">
@@ -34,7 +36,7 @@ export default async function LoginPage() {
         </div>
         <div className="rounded-btn bg-white p-6 shadow-2xl">
           <h1 className="h-site mb-4">{t('Anmelden')}</h1>
-          <LoginForm />
+          <LoginForm next={next} />
         </div>
         <p className="mt-4 text-center text-xs text-white/50">{t('Bestellungen · Wareneingang · Tagesabschluss')}</p>
         {mode === 'pglite' && (

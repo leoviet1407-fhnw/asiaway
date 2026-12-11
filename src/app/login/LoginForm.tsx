@@ -5,11 +5,12 @@ import { loginAction } from '../actions';
 import { useT } from '@/i18n/client';
 import { PasswordInput } from '@/components/PasswordInput';
 
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string }) {
   const t = useT();
   const [state, action, pending] = useActionState(loginAction, undefined);
   return (
     <form action={action} className="space-y-4">
+      {next && <input type="hidden" name="next" value={next} />}
       <div>
         <label className="label" htmlFor="email">
           {t('E-Mail')}
