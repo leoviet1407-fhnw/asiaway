@@ -334,5 +334,10 @@ describe('roster service', () => {
     // The saved profile gives the login access to both sites' restaurants
     const me = await loadPrincipalForUser(db, id);
     expect(me!.grants.map((g) => g.locationId).sort()).toEqual(['oerlikon', 'winti-th', 'winti-vn']);
+    // "Arbeitet auch in Winterthur" switched off after planning: the Winterthur shift stays visible with its row
+    await saveProfile(db, planner, id, { site: 'oerlikon', extraSites: [], employmentType: 'PART_TIME', pensumPercent: 80, active: true });
+    const after = await getWeekView(db, planner, 'winterthur', mon);
+    expect(after.people.some((m) => m.userId === id)).toBe(true);
+    expect(after.shifts.filter((s) => s.userId === id)).toHaveLength(1);
   });
 });

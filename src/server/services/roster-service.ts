@@ -280,6 +280,16 @@ export async function getWeekView(db: AppDatabase, p: Principal, siteId: string,
   }
   const rows = await db.select().from(shifts).where(and(eq(shifts.site, siteId), gte(shifts.workDate, dates[0]!), lte(shifts.workDate, dates[6]!)));
   const weekShifts = rows.map(toShift);
+  // Someone planned here who is not (or no longer) on this site's team, e.g. "Arbeitet auch in …" was
+  // switched off after planning: still show their row, otherwise their shifts would be invisible.
+  const known = new Set(people.map((x) => x.userId));
+  const strays = [...new Set(weekShifts.map((s) => s.userId).filter((id): id is string => !!id && !known.has(id)))];
+  if (strays.length > 0) {
+    const extra = await db.select({ p: staffProfiles, u: users }).from(staffProfiles).innerJoin(users, eq(users.id, staffProfiles.userId)).where(inArray(users.id, strays));
+    for (const r of extra) {
+      people.push({ userId: r.u.id, name: r.u.name, email: r.u.email, site: r.p.site, extraSites: r.p.extraSites, usualStation: r.p.usualStation, usualFromMin: r.p.usualFromMin, usualToMin: r.p.usualToMin, phone: r.p.phone, lastDay: r.p.lastDay, active: r.p.active && r.u.active, employmentType: r.p.employmentType as EmploymentType, pensumPercent: r.p.pensumPercent });
+    }
+  }
   const ids = people.map((x) => x.userId);
   // Shifts of the same people at another site: they count towards the weekly hours shown here
   const otherRows = ids.length ? await db.select().from(shifts).where(and(inArray(shifts.userId, ids), ne(shifts.site, siteId), gte(shifts.workDate, dates[0]!), lte(shifts.workDate, dates[6]!))) : [];

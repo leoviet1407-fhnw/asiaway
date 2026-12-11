@@ -8,81 +8,106 @@ import { useT } from '@/i18n/client';
 
 const TYPES: EmploymentType[] = ['FULL_TIME', 'PART_TIME', 'ON_CALL', 'MANAGEMENT'];
 
+const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const hhmm = (min: number | null) => (min === null ? '' : `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`);
+
+/** One person's settings, grouped: contract, restaurants and days, suggestion defaults. */
 export function ProfileForm({ member }: { member: { userId: string; name: string; email: string; site: string; extraSites: string[]; employmentType: EmploymentType; pensumPercent: number | null; active: boolean; usualStation: string | null; usualFromMin: number | null; usualToMin: number | null; phone: string | null; lastDay: string | null; stations: string[]; siteDays: Record<string, number[]> } }) {
   const t = useT();
   const [state, action, pending] = useActionState(saveProfileAction, undefined);
   const [type, setType] = useState<EmploymentType>(member.employmentType);
+  // Ticking "also works in …" shows that restaurant's weekdays at once
+  const [extra, setExtra] = useState<string[]>(member.extraSites);
+  const id = (k: string) => `${k}-${member.userId}`;
   return (
-    <form action={action} className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_auto_auto_auto_auto]">
+    <form action={action} className="space-y-4">
       <input type="hidden" name="userId" value={member.userId} />
       <input type="hidden" name="site" value={member.site} />
-      <div className="col-span-2 sm:col-span-1">
-        <div className="font-semibold text-navy">{member.name}</div>
-        <div className="text-xs text-charcoal-muted">{member.email}</div>
-      </div>
-      <select name="employmentType" className="w-full" value={type} onChange={(e) => setType(e.target.value as EmploymentType)} aria-label={t('Vertrag')}>
-        {TYPES.map((ty) => (
-          <option key={ty} value={ty}>{t(EMPLOYMENT_LABEL[ty])}</option>
-        ))}
-      </select>
-      {type === 'FULL_TIME' || type === 'PART_TIME' ? (
-        <input name="pensum" inputMode="numeric" className="w-20" defaultValue={member.pensumPercent ?? ''} placeholder="%" aria-label={t('Pensum in Prozent')} />
-      ) : (
-        <span />
-      )}
-      <label className="flex items-center gap-1 text-sm">
-        <input type="checkbox" name="active" defaultChecked={member.active} className="min-h-0 accent-brand-600" /> {t('aktiv')}
-      </label>
-      <div className="col-span-full grid grid-cols-2 gap-2 sm:grid-cols-4">
+
+      <fieldset className="grid grid-cols-2 items-end gap-2 sm:grid-cols-4">
+        <legend className="mb-1 text-sm font-semibold text-navy">{t('Vertrag')}</legend>
         <div>
-          <label className="label" htmlFor={`us-${member.userId}`}>{t('Übliche Station')}</label>
-          <select id={`us-${member.userId}`} name="usualStation" className="w-full" defaultValue={member.usualStation ?? ''}>
-            <option value="">{t('Keine feste')}</option>
-            {member.stations.map((s) => <option key={s} value={s}>{s}</option>)}
+          <label className="label" htmlFor={id('ty')}>{t('Art')}</label>
+          <select id={id('ty')} name="employmentType" className="w-full" value={type} onChange={(e) => setType(e.target.value as EmploymentType)}>
+            {TYPES.map((ty) => <option key={ty} value={ty}>{t(EMPLOYMENT_LABEL[ty])}</option>)}
           </select>
         </div>
+        {type === 'FULL_TIME' || type === 'PART_TIME' ? (
+          <div>
+            <label className="label" htmlFor={id('pe')}>{t('Pensum (%)')}</label>
+            <input id={id('pe')} name="pensum" inputMode="numeric" className="w-full" defaultValue={member.pensumPercent ?? ''} placeholder="%" />
+          </div>
+        ) : <span />}
         <div>
-          <label className="label" htmlFor={`uf-${member.userId}`}>{t('Übliche Zeit von')}</label>
-          <input id={`uf-${member.userId}`} name="usualFrom" inputMode="numeric" className="w-full" placeholder="17:00" defaultValue={member.usualFromMin === null ? '' : `${String(Math.floor(member.usualFromMin / 60)).padStart(2, '0')}:${String(member.usualFromMin % 60).padStart(2, '0')}`} />
+          <label className="label" htmlFor={id('ph')}>{t('Handy (WhatsApp)')}</label>
+          <input id={id('ph')} name="phone" inputMode="tel" className="w-full" placeholder="079 123 45 67" defaultValue={member.phone ?? ''} />
         </div>
         <div>
-          <label className="label" htmlFor={`ut-${member.userId}`}>{t('bis')}</label>
-          <input id={`ut-${member.userId}`} name="usualTo" inputMode="numeric" className="w-full" placeholder="21:30" defaultValue={member.usualToMin === null ? '' : `${String(Math.floor(member.usualToMin / 60)).padStart(2, '0')}:${String(member.usualToMin % 60).padStart(2, '0')}`} />
+          <label className="label" htmlFor={id('ld')}>{t('Letzter Arbeitstag')}</label>
+          <input id={id('ld')} name="lastDay" type="date" className="w-full" defaultValue={member.lastDay ?? ''} />
         </div>
-        <div>
-          <label className="label" htmlFor={`ld-${member.userId}`}>{t('Letzter Arbeitstag (leer = bleibt)')}</label>
-          <input id={`ld-${member.userId}`} name="lastDay" type="date" className="w-full" defaultValue={member.lastDay ?? ''} />
-        </div>
-        <div>
-          <label className="label" htmlFor={`ph-${member.userId}`}>{t('Handy (WhatsApp)')}</label>
-          <input id={`ph-${member.userId}`} name="phone" inputMode="tel" className="w-full" placeholder="079 123 45 67" defaultValue={member.phone ?? ''} />
-        </div>
-      </div>
-      {[member.site, ...member.extraSites].map((siteId) => {
-        const site = ROSTER_SITES.find((s) => s.id === siteId);
-        if (!site) return null;
-        const allowed = member.siteDays[siteId] ?? [];
-        return (
-          <fieldset key={siteId} className="col-span-full">
-            <legend className="label">{t('Arbeitet in {site} an', { site: site.name })}</legend>
-            <input type="hidden" name={`daysSite:${siteId}`} value="1" />
-            <div className="flex flex-wrap gap-2">
-              {['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d, i) => (
+        <label className="col-span-full flex items-center gap-2 text-sm">
+          <input type="checkbox" name="active" defaultChecked={member.active} className="min-h-0 accent-brand-600" /> {t('aktiv (erscheint im Dienstplan)')}
+        </label>
+      </fieldset>
+
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-sm font-semibold text-navy">{t('Restaurants und Wochentage')}</legend>
+        {ROSTER_SITES.filter((s) => s.id !== member.site).map((s) => (
+          <label key={s.id} className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              name="extraSite"
+              value={s.id}
+              checked={extra.includes(s.id)}
+              onChange={(e) => setExtra(e.target.checked ? [...extra, s.id] : extra.filter((x) => x !== s.id))}
+              className="min-h-0 accent-brand-600"
+            />
+            {t('Arbeitet auch in {site}', { site: s.name })}
+          </label>
+        ))}
+        {[member.site, ...extra].map((siteId) => {
+          const site = ROSTER_SITES.find((s) => s.id === siteId);
+          if (!site) return null;
+          const allowed = member.siteDays[siteId] ?? [];
+          return (
+            <div key={siteId} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-btn bg-surface-sunken px-3 py-2">
+              <input type="hidden" name={`daysSite:${siteId}`} value="1" />
+              <span className="w-24 text-sm font-semibold text-navy">{site.name}{siteId === member.site ? '' : ' +'}</span>
+              {WEEKDAYS.map((d, i) => (
                 <label key={d} className="flex items-center gap-1 text-sm">
                   <input type="checkbox" name={`days:${siteId}`} value={i + 1} defaultChecked={allowed.length === 0 || allowed.includes(i + 1)} className="min-h-0 accent-brand-600" /> {t(d)}
                 </label>
               ))}
             </div>
-          </fieldset>
-        );
-      })}
-      {ROSTER_SITES.filter((s) => s.id !== member.site).map((s) => (
-        <label key={s.id} className="col-span-full flex items-center gap-1 text-sm">
-          <input type="checkbox" name="extraSite" value={s.id} defaultChecked={member.extraSites.includes(s.id)} className="min-h-0 accent-brand-600" /> {t('Arbeitet auch in {site}', { site: s.name })}
-        </label>
-      ))}
-      <button className="btn-secondary min-h-0 px-3 py-1.5 text-sm" disabled={pending}>{state?.saved ? t('Gespeichert ✓') : t('Speichern')}</button>
-      {state?.error && <p className="col-span-full text-sm text-danger-500">{state.error}</p>}
+          );
+        })}
+        <p className="text-xs text-charcoal-muted">{t('Alle Tage angehakt = keine Einschränkung. Die Person erscheint im Dienstplan jedes angehakten Restaurants.')}</p>
+      </fieldset>
+
+      <fieldset className="grid grid-cols-3 items-end gap-2">
+        <legend className="mb-1 text-sm font-semibold text-navy">{t('Für Planvorschläge')}</legend>
+        <div>
+          <label className="label" htmlFor={id('us')}>{t('Übliche Station')}</label>
+          <select id={id('us')} name="usualStation" className="w-full" defaultValue={member.usualStation ?? ''}>
+            <option value="">{t('Keine feste')}</option>
+            {member.stations.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor={id('uf')}>{t('Übliche Zeit von')}</label>
+          <input id={id('uf')} name="usualFrom" inputMode="numeric" className="w-full" placeholder="17:00" defaultValue={hhmm(member.usualFromMin)} />
+        </div>
+        <div>
+          <label className="label" htmlFor={id('ut')}>{t('bis')}</label>
+          <input id={id('ut')} name="usualTo" inputMode="numeric" className="w-full" placeholder="21:30" defaultValue={hhmm(member.usualToMin)} />
+        </div>
+      </fieldset>
+
+      <div className="flex items-center gap-3">
+        <button className="btn-primary min-h-0 px-4 py-1.5 text-sm" disabled={pending}>{state?.saved ? t('Gespeichert ✓') : t('Speichern')}</button>
+        {state?.error && <p className="text-sm text-danger-500">{state.error}</p>}
+      </div>
     </form>
   );
 }

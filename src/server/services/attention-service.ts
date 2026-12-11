@@ -9,6 +9,8 @@ import { countOpenRequests } from './change-request-service';
 import { getNeeds } from './coverage-service';
 import { listTeam, submissionOverview } from './roster-service';
 import { listGaps } from './suggest-service';
+import { getMonthHours } from './hours-service';
+import { formatOvertime } from '../../domain/hours';
 
 export interface Todo {
   key: 'REQUESTS' | 'HOLIDAY' | 'REPORTS' | 'UNPLANNED' | 'UNPUBLISHED' | 'GAPS' | 'APPROVE';
@@ -25,7 +27,7 @@ const dm = (iso: string) => `${iso.slice(8)}.${iso.slice(5, 7)}.`;
 
 /**
  * What the Leitung still has to do or wait for: requests to decide, people whose input is missing,
- * weeks that are not planned or not published yet, gaps in the plan, hours to approve.
+ * weeks that are not planned or not published yet, gaps in the plan, overtime to approve.
  */
 export async function getPlannerTodos(db: AppDatabase, p: Principal, now = new Date()): Promise<Todo[]> {
   if (!isPlanner(p)) throw domainError('FORBIDDEN', 'Nur die Leitung.');
@@ -69,16 +71,20 @@ export async function getPlannerTodos(db: AppDatabase, p: Principal, now = new D
     }
     if (gapCount > 0) out.push({ key: 'GAPS', count: gapCount, detail: '', href: `/dienstplan?site=${site.id}&woche=${firstGap}`, site: site.id });
 
-    // Hours of last month that nobody approved yet
-    const team = await listTeam(db, site.id);
+    // Overtime of last month that nobody approved yet (only people with a Pensum and plus hours; the home site asks)
+    const team = (await listTeam(db, site.id)).filter((m) => m.site === site.id && m.pensumPercent !== null);
     const ids = team.map((m) => m.userId);
     if (ids.length > 0) {
       const first = `${prevMonth}-01`;
       const last = addDays(`${today.slice(0, 7)}-01`, -1);
       const worked = new Set((await db.select({ u: shifts.userId }).from(shifts).where(and(inArray(shifts.userId, ids), gte(shifts.workDate, first), lte(shifts.workDate, last)))).map((r) => r.u));
       const approved = new Set((await db.select({ u: timeMonthApprovals.userId }).from(timeMonthApprovals).where(and(inArray(timeMonthApprovals.userId, ids), eq(timeMonthApprovals.month, prevMonth)))).map((r) => r.u));
-      const open = team.filter((m) => worked.has(m.userId) && !approved.has(m.userId));
-      if (open.length > 0) out.push({ key: 'APPROVE', count: open.length, detail: open.map((m) => m.name).join(', '), href: `/dienstplan/team?site=${site.id}`, site: site.id });
+      const open = [];
+      for (const m of team.filter((x) => worked.has(x.userId) && !approved.has(x.userId))) {
+        const h = await getMonthHours(db, p, m.userId, prevMonth, now);
+        if (h.overtimeToApprove > 0) open.push(`${m.name} ${formatOvertime(h.overtimeToApprove)}`);
+      }
+      if (open.length > 0) out.push({ key: 'APPROVE', count: open.length, detail: open.join(', '), href: `/dienstplan/team?site=${site.id}&monat=${prevMonth}`, site: site.id });
     }
   }
   return out;

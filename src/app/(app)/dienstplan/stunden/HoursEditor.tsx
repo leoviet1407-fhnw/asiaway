@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { formatTime, weekdayShort, type Shift } from '@/domain/roster';
-import { formatWorked } from '@/domain/hours';
+import { formatOvertime, formatWorked } from '@/domain/hours';
 import { correctShiftAction, deleteEntryAction, monthStepAction, requestChangeAction, saveEntryAction } from '../../../actions';
 import { useT } from '@/i18n/client';
 import { TimeField } from '@/components/TimeField';
@@ -27,6 +27,8 @@ interface Props {
   planned: (Shift & { entryId: string | null })[];
   entries: Entry[];
   approved: boolean;
+  /** Plus hours of the month still waiting for the Leitung; 0 = nothing to approve. */
+  overtimeToApprove: number;
   isPlanner: boolean;
   isSelf: boolean;
 }
@@ -165,14 +167,19 @@ export function HoursEditor(props: Props) {
         )}
       </section>
 
-      {props.isPlanner && (
+      {props.isPlanner && locked && (
         <section className="card flex flex-wrap items-center justify-between gap-3">
-          <div className="text-sm">{locked ? t('Dieser Monat ist freigegeben und gesperrt.') : t('Wenn alles stimmt, den Monat freigeben. Danach zählen die Überstunden.')}</div>
-          {locked ? (
-            <button className="btn-secondary" disabled={pending} onClick={() => run(() => monthStepAction(props.userId, props.month, 'reopen'))}>{t('Wieder öffnen')}</button>
-          ) : (
-            <button className="btn-primary" disabled={pending} onClick={() => run(() => monthStepAction(props.userId, props.month, 'approve'))}>{t('Monat freigeben')}</button>
-          )}
+          <div className="text-sm">{t('Überstunden freigegeben – der Monat ist gesperrt.')}</div>
+          <button className="btn-secondary" disabled={pending} onClick={() => run(() => monthStepAction(props.userId, props.month, 'reopen'))}>{t('Wieder öffnen')}</button>
+        </section>
+      )}
+      {props.isPlanner && !locked && props.overtimeToApprove > 0 && (
+        <section className="card flex flex-wrap items-center justify-between gap-3 border-warn-500/40 bg-warn-50">
+          <div className="text-sm">
+            <div className="font-semibold text-navy">{t('Überstunden diesen Monat: {h}', { h: formatOvertime(props.overtimeToApprove) })}</div>
+            <div className="text-charcoal-muted">{t('Erst nach der Freigabe zählen sie zum Saldo. Stunden ohne Überstunden brauchen keine Freigabe.')}</div>
+          </div>
+          <button className="btn-primary" disabled={pending} onClick={() => run(() => monthStepAction(props.userId, props.month, 'approve'))}>{t('Überstunden freigeben')}</button>
         </section>
       )}
     </div>

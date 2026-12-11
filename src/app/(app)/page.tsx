@@ -61,7 +61,7 @@ export default async function HomePage() {
       case 'UNPLANNED': return t('{site}: {n} Wochen sind noch nicht geplant', { site, n: x.count });
       case 'UNPUBLISHED': return t('{site}: {n} Wochen sind geplant, aber nicht veröffentlicht', { site, n: x.count });
       case 'GAPS': return t('{site}: {n} Plätze im Plan sind noch leer', { site, n: x.count });
-      case 'APPROVE': return t('{site}: Stunden vom Vormonat freigeben ({n})', { site, n: x.count });
+      case 'APPROVE': return t('{site}: Überstunden vom Vormonat freigeben ({n})', { site, n: x.count });
     }
   };
   if (profile) {

@@ -4,6 +4,33 @@
  * PATTERNS handle sentences made of fixed words plus numbers and names.
  */
 export const EN: Record<string, string> = {
+  // --- Staff page, overtime approval ---
+  "Ein Tipp öffnet WhatsApp mit dem fertigen Text. Mit Handynummer (Mitarbeiter) geht es direkt an die Person.": "One tap opens WhatsApp with the text ready. With a mobile number (Staff) it goes straight to the person.",
+  "Überstunden freigegeben – der Monat ist gesperrt.": "Overtime approved – the month is locked.",
+  "Überstunden diesen Monat: {h}": "Overtime this month: {h}",
+  "Erst nach der Freigabe zählen sie zum Saldo. Stunden ohne Überstunden brauchen keine Freigabe.": "They count towards the balance once approved. Hours without overtime need no approval.",
+  "Überstunden freigeben": "Approve overtime",
+  "(freigegebene Überstunden):": "(approved overtime):",
+  "die Überstunden dieses Monats zählen nach der Freigabe": "this month's overtime counts once approved",
+  "Überstunden freigegeben am": "Overtime approved on",
+  "Letzter Arbeitstag": "Last working day",
+  "aktiv (erscheint im Dienstplan)": "active (shown on the roster)",
+  "Restaurants und Wochentage": "Restaurants and weekdays",
+  "Alle Tage angehakt = keine Einschränkung. Die Person erscheint im Dienstplan jedes angehakten Restaurants.": "All days ticked = no restriction. The person appears on the roster of every ticked restaurant.",
+  "Für Planvorschläge": "For plan suggestions",
+  "Zu entscheiden": "To decide",
+  "Nichts offen.": "Nothing open.",
+  "Keine Überstunden zum Freigeben.": "No overtime to approve.",
+  "Prüfen & freigeben": "Review & approve",
+  "Stammhaus {site}": "Home restaurant {site}",
+  "auch": "also",
+  "Bearbeiten": "Edit",
+  "Ferien & Standardwoche": "Holidays & standard week",
+  "Jahreswerte": "Yearly values",
+  "＋ Mitarbeiter hinzufügen": "＋ Add employee",
+  "Pensum, Vertrag und letzter Arbeitstag: unter Dienstplan → Mitarbeiter.": "Workload, contract and last working day: under Roster → Staff.",
+  "Ferien und Überstunden freigeben, Verträge, Restaurants": "Approve holidays and overtime, contracts, restaurants",
+  "{site}: Überstunden vom Vormonat freigeben ({n})": "{site}: approve last month's overtime ({n})",
   // --- Roster: planner-only plan, time picker, copy & paste ---
   "Neuen Link erstellen? Der alte Link funktioniert dann nicht mehr; im Kalender neu verbinden.": "Create a new link? The old link stops working; connect the calendar again.",
   "Link erneuern": "Renew link",

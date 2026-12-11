@@ -218,7 +218,7 @@ export function AccountRow({ account: a, restaurants, self }: { account: Account
               </div>
             </div>
           )}
-          {a.rosterSite && <p className="text-xs text-charcoal-muted sm:col-span-2">{t('Pensum, Vertrag und letzter Arbeitstag: unter Dienstplan → Team & Meldungen.')}</p>}
+          {a.rosterSite && <p className="text-xs text-charcoal-muted sm:col-span-2">{t('Pensum, Vertrag und letzter Arbeitstag: unter Dienstplan → Mitarbeiter.')}</p>}
         </form>
       </details>
     </li>

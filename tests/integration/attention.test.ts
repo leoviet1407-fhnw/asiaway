@@ -53,9 +53,13 @@ describe('what the Leitung still has to do', () => {
     await expect(getPlannerTodos(db, staff, now)).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
-  it('hours of past published shifts are recorded by themselves, and last month still needs approval', async () => {
+  it('hours of past published shifts are recorded by themselves, and only overtime of last month needs approval', async () => {
     await saveShift(db, planner, { site: 'winterthur', date: '2026-10-20', userId: staff.userId, startMin: t('17:30'), endMin: t('22:00'), breakMin: 0, station: 'EG Thai', roleLabel: null }, early);
     await publishWeek(db, planner, 'winterthur', '2026-10-19', early);
+    // 4.5 h at 100 % is far below the target: no overtime, so nothing to approve
+    expect((await getPlannerTodos(db, planner, now)).some((x) => x.key === 'APPROVE')).toBe(false);
+    // at 1 % the same shift is overtime: that needs the Leitung's approval
+    await saveProfile(db, planner, staff.userId, { site: 'winterthur', employmentType: 'PART_TIME', pensumPercent: 1, active: true });
     expect((await getPlannerTodos(db, planner, now)).some((x) => x.key === 'APPROVE' && x.detail.includes('Mitarbeiter Winti VN'))).toBe(true);
     const oct = await getMonthHours(db, staff, staff.userId, '2026-10', now);
     expect(oct.entries).toHaveLength(1);

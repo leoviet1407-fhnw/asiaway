@@ -78,12 +78,12 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
       </section>
       {data.yearBalanceMinutes !== null && (
         <p className="rounded-btn bg-navy p-3 text-sm text-white">
-          {t('Überstunden-Saldo')} {month.slice(0, 4)} {t('(freigegebene Monate):')} <strong>{formatOvertime(data.yearBalanceMinutes)}</strong>
-          {data.approved ? '' : ` – ${t('dieser Monat zählt nach der Freigabe')}`}
+          {t('Überstunden-Saldo')} {month.slice(0, 4)} {t('(freigegebene Überstunden):')} <strong>{formatOvertime(data.yearBalanceMinutes)}</strong>
+          {data.overtimeToApprove > 0 ? ` – ${t('die Überstunden dieses Monats zählen nach der Freigabe')}` : ''}
         </p>
       )}
       {!hasTarget && <p className="text-sm text-charcoal-muted">{t('Aushilfe und Geschäftsleitung haben kein Pensum: Es werden nur die Stunden gezählt, keine Überstunden.')}</p>}
-      {data.approved && <p className="rounded-btn bg-ok-50 p-3 text-sm font-semibold text-ok-500">{t('Freigegeben am')} {formatDay(data.approvedAt!.toISOString().slice(0, 10))}</p>}
+      {data.approved && <p className="rounded-btn bg-ok-50 p-3 text-sm font-semibold text-ok-500">{t('Überstunden freigegeben am')} {formatDay(data.approvedAt!.toISOString().slice(0, 10))}</p>}
 
       <section className="card">
         <div className="mb-1 flex items-baseline justify-between gap-2">
@@ -108,6 +108,7 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
         planned={data.planned}
         entries={data.entries}
         approved={data.approved}
+        overtimeToApprove={data.overtimeToApprove}
         isPlanner={planner}
         isSelf={own}
       />

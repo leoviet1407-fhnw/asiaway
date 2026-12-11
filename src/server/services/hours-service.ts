@@ -85,6 +85,8 @@ export interface MonthHours {
   totals: MonthTotals;
   approved: boolean;
   approvedAt: Date | null;
+  /** Overtime (plus hours) of this month that the Leitung still has to approve; 0 = nothing to approve. */
+  overtimeToApprove: number;
   /** Overtime of all approved months of the year plus the opening balance; null without a target. */
   yearBalanceMinutes: number | null;
 }
@@ -148,7 +150,8 @@ export async function getMonthHours(db: AppDatabase, p: Principal, userId: strin
 
   let yearBalanceMinutes: number | null = null;
   if (pensum !== null) yearBalanceMinutes = await overtimeBalance(db, userId, Number(month.slice(0, 4)), pensum);
-  return { month, entries, planned, absences: abs, totals, approved: Boolean(approval), approvedAt: approval?.approvedAt ?? null, yearBalanceMinutes };
+  const overtimeToApprove = !approval && totals.overtimeMinutes !== null && totals.overtimeMinutes > 0 ? totals.overtimeMinutes : 0;
+  return { month, entries, planned, absences: abs, totals, approved: Boolean(approval), approvedAt: approval?.approvedAt ?? null, overtimeToApprove, yearBalanceMinutes };
 }
 
 /** Opening balance plus the overtime of every APPROVED month of the year. */
@@ -257,7 +260,11 @@ export async function deleteEntry(db: AppDatabase, p: Principal, entryId: string
   await audit(db, p.userId, 'hours.delete', 'time_entry', entryId);
 }
 
-/** The Leitung approves a person's month: the entries are locked and the overtime counts. */
+/**
+ * The Leitung approves a person's overtime of a month: the entries are locked and the overtime counts
+ * towards the balance. Hours themselves need no approval (they are recorded from the published plan);
+ * only months with overtime are asked for.
+ */
 export async function approveMonth(db: AppDatabase, p: Principal, userId: string, month: string, now = new Date()): Promise<void> {
   if (!isPlanner(p)) throw domainError('FORBIDDEN', 'Nur die Leitung kann freigeben.');
   if (!/^\d{4}-\d{2}$/.test(month)) throw domainError('VALIDATION_FAILED', 'Invalid month');

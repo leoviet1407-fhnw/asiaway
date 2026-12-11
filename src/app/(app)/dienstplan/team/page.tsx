@@ -1,11 +1,11 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { ABSENCE_LABEL, EMPLOYMENT_LABEL, ROSTER_SITES, dueMonth, mustReportTimes, shiftMonth, stationsOf } from '@/domain/roster';
+import { ABSENCE_LABEL, EMPLOYMENT_LABEL, ROSTER_SITES, shiftMonth, stationsOf } from '@/domain/roster';
 import { isAdmin, isPlanner } from '@/domain/roles';
-import { formatDateTime, formatDay, monthLabel, todayIso } from '@/lib/dates';
+import { formatDay, monthLabel, todayIso } from '@/lib/dates';
 import { requirePrincipal } from '@/server/auth/current';
 import { db } from '@/server/db';
-import { listPendingAbsences, listTeam, submissionOverview } from '@/server/services/roster-service';
+import { listPendingAbsences, listTeam } from '@/server/services/roster-service';
 import { AbsenceDecision, BalanceForm, NewMemberForm, ProfileForm } from './TeamForms';
 import { formatOvertime, vacationNeedsAttention } from '@/domain/hours';
 import { getSiteDays } from '@/server/services/pattern-service';
@@ -14,11 +14,15 @@ import { getT } from '@/i18n/server';
 
 export async function generateMetadata() {
   const t = await getT();
-  return { title: t('Team & Meldungen') };
+  return { title: t('Mitarbeiter') };
 }
 
-const monthName = (m: string, lang: import('@/i18n/translate').Lang) => monthLabel(m, lang);
+const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
+/**
+ * Employee management for the Leitung: what needs a decision first (holidays, overtime),
+ * then the team as a compact list; each person opens for editing.
+ */
 export default async function TeamPage({ searchParams }: { searchParams: Promise<{ site?: string; monat?: string }> }) {
   const t = await getT();
   const p = await requirePrincipal();
@@ -27,26 +31,32 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
   const database = await db();
   const site = ROSTER_SITES.find((s) => s.id === params.site) ?? ROSTER_SITES[1]!;
   const today = todayIso();
-  const month = params.monat && /^\d{4}-\d{2}$/.test(params.monat) ? params.monat : dueMonth(today);
+  // Overtime is approved for a month that is over: last month by default
+  const month = params.monat && /^\d{4}-\d{2}$/.test(params.monat) ? params.monat : shiftMonth(today.slice(0, 7), -1);
   const year = Number(today.slice(0, 4));
-  const [balances, overview, pending, team] = await Promise.all([
-    teamBalances(database, p, site.id, today.slice(0, 7), today),
-    submissionOverview(database, p, site.id, month),
+  const [balances, pending, team] = await Promise.all([
+    teamBalances(database, p, site.id, month, today),
     listPendingAbsences(database, p, site.id),
     listTeam(database, site.id, { includeInactive: true }),
   ]);
   const siteDaysMap = await getSiteDays(database, team.map((m) => m.userId));
   const yearly = await Promise.all(team.map((m) => getYearlyBalance(database, m.userId, year)));
   const href = (m: string, s = site.id) => `/dienstplan/team?site=${s}&monat=${m}`;
-  // Only casual staff report the times they can work; people with a Pensum enter holiday only
-  const reporting = overview.filter((o) => mustReportTimes(o.person.employmentType));
-  const missing = reporting.filter((o) => !o.submittedAt && !o.hasPattern).length;
+  const balanceOf = new Map(balances.map((b) => [b.person.userId, b]));
+  const overtime = balances.filter((b) => b.hours.overtimeToApprove > 0);
+  const siteName = (id: string) => ROSTER_SITES.find((s) => s.id === id)?.name ?? id;
+  const daysText = (userId: string, siteId: string) => {
+    const d = siteDaysMap.get(userId)?.get(siteId);
+    return d && d.length > 0 && d.length < 7 ? ` (${d.map((x) => t(WEEKDAYS[x - 1]!)).join(', ')})` : '';
+  };
+  const active = team.filter((m) => m.active);
+  const inactive = team.filter((m) => !m.active);
 
   return (
     <div className="space-y-6 pb-8">
       <div>
         <Link href="/dienstplan" className="text-sm text-charcoal-muted hover:text-navy">{t('← Dienstplan')}</Link>
-        <h1 className="mt-1 text-2xl">{t('Team & Meldungen')}</h1>
+        <h1 className="mt-1 text-2xl">{t('Mitarbeiter')}</h1>
       </div>
       <div className="flex gap-2">
         {ROSTER_SITES.map((s) => (
@@ -54,94 +64,110 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
         ))}
       </div>
 
+      {/* --- Decisions first --- */}
       <section className="space-y-3">
-        <h2 className="h-site">{t('Meldungen für')} {monthName(month, t.lang)}</h2>
-        <div className="flex items-center justify-between gap-2">
-          <Link href={href(shiftMonth(month, -1))} className="btn-secondary px-3" aria-label={t('Vormonat')}>←</Link>
-          <span className="text-center text-sm text-charcoal-muted">{t('Mitarbeiter können jederzeit eintragen und ändern.')}</span>
-          <Link href={href(shiftMonth(month, 1))} className="btn-secondary px-3" aria-label={t('Folgemonat')}>→</Link>
-        </div>
-        {reporting.length === 0 ? (
-          <p className="card text-charcoal-muted">{t('Nur Aushilfen melden ihre Zeiten. Im Team gibt es noch keine.')}</p>
-        ) : (
-          <>
-            <p className={`rounded-btn p-3 text-sm font-semibold ${missing === 0 ? 'bg-ok-50 text-ok-500' : 'bg-warn-50 text-warn-500'}`}>
-              {missing === 0 ? t('Alle haben gemeldet.') : t('{missing} von {total} haben noch nicht gemeldet.', { missing, total: reporting.length })}
-            </p>
-            <ul className="divide-y divide-surface-line overflow-hidden rounded-btn border border-surface-line bg-white">
-              {reporting.map((o) => (
-                <li key={o.person.userId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                  <div>
-                    <div className="font-semibold text-navy">{o.person.name}</div>
-                    <div className="text-xs text-charcoal-muted">
-                      {o.person.pensumPercent ? `${o.person.pensumPercent} %` : t(EMPLOYMENT_LABEL[o.person.employmentType])} · {o.availableDays} {t('verfügbar ·')} {o.unavailableDays} {t('nicht verfügbar')}
-                      {o.absences.length > 0 && ` · ${o.absences.map((a) => `${t(ABSENCE_LABEL[a.type])} ${formatDay(a.startDate, t.lang).slice(4, 10)}${a.startDate !== a.endDate ? '–' + formatDay(a.endDate, t.lang).slice(4, 10) : ''}`).join(', ')}`}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {o.submittedAt ? <span className="chip bg-ok-50 text-ok-500">✓ {formatDateTime(o.submittedAt).slice(0, 10)}</span> : o.hasPattern ? <span className="chip bg-ok-50 text-ok-500">✓ {t('Standardwoche')}</span> : <span className="chip bg-warn-50 text-warn-500">{t('fehlt')}</span>}
-                    <Link href={`/dienstplan/verfuegbarkeit?monat=${month}&person=${o.person.userId}`} className="btn-ghost min-h-0 px-2 py-1 text-sm">{t('öffnen')}</Link>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="h-site">{t('Ferienanfragen')} <span className="chip ml-1 bg-navy-50 text-navy">{pending.length}</span></h2>
-        {pending.length === 0 ? (
-          <p className="card text-sm text-charcoal-muted">{t('Keine offenen Anfragen.')}</p>
-        ) : (
+        <h2 className="h-site">{t('Zu entscheiden')}</h2>
+        {pending.length === 0 && overtime.length === 0 && <p className="card text-sm text-charcoal-muted">{t('Nichts offen.')}</p>}
+        {pending.length > 0 && (
           <ul className="divide-y divide-surface-line overflow-hidden rounded-btn border border-surface-line bg-white">
             {pending.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <div>
-                  <div className="font-semibold text-navy">{a.name}</div>
-                  <div className="text-sm">{formatDay(a.startDate, t.lang)}{a.endDate !== a.startDate && ` – ${formatDay(a.endDate, t.lang)}`} · {t(ABSENCE_LABEL[a.type])}</div>
+                  <div className="font-semibold text-navy">{a.name} · {t(ABSENCE_LABEL[a.type])}</div>
+                  <div className="text-sm">{formatDay(a.startDate, t.lang)}{a.endDate !== a.startDate && ` – ${formatDay(a.endDate, t.lang)}`}</div>
                 </div>
                 <AbsenceDecision id={a.id} startDate={a.startDate} endDate={a.endDate} />
               </li>
             ))}
           </ul>
         )}
+        <div className="flex items-center justify-between gap-2">
+          <Link href={href(shiftMonth(month, -1))} className="btn-secondary min-h-0 px-3 py-1" aria-label={t('Vormonat')}>←</Link>
+          <span className="text-sm font-semibold text-navy">{t('Überstunden')} {monthLabel(month, t.lang)}</span>
+          <Link href={href(shiftMonth(month, 1))} className="btn-secondary min-h-0 px-3 py-1" aria-label={t('Folgemonat')}>→</Link>
+        </div>
+        {overtime.length === 0 ? (
+          <p className="text-sm text-charcoal-muted">{t('Keine Überstunden zum Freigeben.')}</p>
+        ) : (
+          <ul className="divide-y divide-surface-line overflow-hidden rounded-btn border border-warn-500/40 bg-warn-50">
+            {overtime.map(({ person, hours }) => (
+              <li key={person.userId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <div>
+                  <div className="font-semibold text-navy">{person.name}</div>
+                  <div className="text-xs text-charcoal-muted">{t('Überstunden')} <strong className="text-ok-500">{formatOvertime(hours.overtimeToApprove)}</strong></div>
+                </div>
+                <Link href={`/dienstplan/stunden?person=${person.userId}&monat=${month}`} className="btn-primary min-h-0 px-3 py-1.5 text-sm">{t('Prüfen & freigeben')}</Link>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
+      {/* --- The team --- */}
       <section className="space-y-3">
-        <h2 className="h-site">{t('Ferien & Überstunden')}</h2>
+        <h2 className="h-site">{t('Team')} {site.name} <span className="chip ml-1 bg-navy-50 text-navy">{active.length}</span></h2>
         <ul className="divide-y divide-surface-line overflow-hidden rounded-btn border border-surface-line bg-white">
-          {balances.map(({ person, vacation, hours }) => (
-            <li key={person.userId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-              <div>
-                <div className="font-semibold text-navy">{person.name}</div>
-                <div className="text-xs text-charcoal-muted">
-                  {t('Ferien:')} {vacation.taken} {t('genommen ·')} {vacation.requested} {t('angefragt ·')} <span className={vacation.remaining < 0 || vacationNeedsAttention(vacation, today) ? 'font-bold text-brand-600' : ''}>{t('Rest')} {vacation.remaining}</span> {t('von')} {vacation.entitlement + vacation.carry}
-                  {vacationNeedsAttention(vacation, today) && ` – ${t('noch viel offen')}`}
-                </div>
-                <div className="text-xs text-charcoal-muted">
-                  {hours.totals.overtimeMinutes === null ? `${t('Stunden diesen Monat')}: ${Math.round(hours.totals.workedMinutes / 60)} h` : `${t('Überstunden Monat')}: ${formatOvertime(hours.totals.overtimeMinutes)} · ${t('Saldo')} ${formatOvertime(hours.yearBalanceMinutes ?? 0)}`}
-                </div>
-              </div>
-              <Link href={`/dienstplan/stunden?person=${person.userId}`} className="btn-secondary min-h-0 px-3 py-1.5 text-sm">{t('Stunden prüfen')}</Link>
-            </li>
-          ))}
+          {[...active, ...inactive].map((m) => {
+            const i = team.indexOf(m);
+            const b = balanceOf.get(m.userId);
+            const home = m.site === site.id;
+            return (
+              <li key={m.userId} className={m.active ? '' : 'opacity-60'}>
+                <details className="group">
+                  <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 hover:bg-surface-sunken">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-navy">
+                        {m.name}
+                        {!m.active && <span className="chip ml-2 bg-navy-50 text-navy">{t('inaktiv')}</span>}
+                        {m.lastDay && m.active && <span className="chip ml-2 bg-warn-50 text-warn-500">{t('bis')} {formatDay(m.lastDay, t.lang).slice(4)}</span>}
+                      </div>
+                      <div className="text-xs text-charcoal-muted">
+                        {m.pensumPercent ? `${m.pensumPercent} %` : t(EMPLOYMENT_LABEL[m.employmentType])}
+                        {' · '}
+                        {home ? siteName(m.site) + daysText(m.userId, m.site) : t('Stammhaus {site}', { site: siteName(m.site) })}
+                        {m.extraSites.map((x) => ` · ${t('auch')} ${siteName(x)}${daysText(m.userId, x)}`).join('')}
+                      </div>
+                    </div>
+                    {b && (
+                      <div className="text-right text-xs text-charcoal-muted">
+                        <div>
+                          {t('Ferien Rest')}{' '}
+                          <span className={b.vacation.remaining < 0 || vacationNeedsAttention(b.vacation, today) ? 'font-bold text-brand-600' : 'font-semibold text-navy'}>{b.vacation.remaining}</span>
+                        </div>
+                        {b.hours.yearBalanceMinutes !== null && (
+                          <div>{t('Saldo')} <span className="font-semibold text-navy">{formatOvertime(b.hours.yearBalanceMinutes)}</span></div>
+                        )}
+                      </div>
+                    )}
+                    <span className="text-sm text-brand-600 group-open:hidden">{t('Bearbeiten')}</span>
+                    <span className="hidden text-sm text-brand-600 group-open:inline">{t('Schliessen')}</span>
+                  </summary>
+                  <div className="space-y-4 border-t border-surface-line bg-surface-sunken/40 p-3">
+                    <div className="flex flex-wrap gap-2 text-sm">
+                      <Link href={`/dienstplan/stunden?person=${m.userId}`} className="btn-secondary min-h-0 px-3 py-1.5">{t('Stunden')}</Link>
+                      <Link href={`/dienstplan/verfuegbarkeit?person=${m.userId}`} className="btn-secondary min-h-0 px-3 py-1.5">{t('Ferien & Standardwoche')}</Link>
+                      {m.email && <span className="self-center text-xs text-charcoal-muted">{m.email}</span>}
+                    </div>
+                    <ProfileForm member={{ ...m, stations: stationsOf(m.site).map((s) => s.name), siteDays: Object.fromEntries(siteDaysMap.get(m.userId) ?? []) }} />
+                    <div>
+                      <div className="mb-1 text-sm font-semibold text-navy">{t('Jahreswerte')} {year}</div>
+                      <BalanceForm userId={m.userId} year={year} vacationDays={yearly[i]!.vacationDays} vacationCarry={yearly[i]!.vacationCarry} overtimeCarryHours={yearly[i]!.overtimeCarryMin / 60} />
+                    </div>
+                  </div>
+                </details>
+              </li>
+            );
+          })}
         </ul>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="h-site">{t('Team')} {site.name}</h2>
-        <ul className="space-y-3">
-          {team.map((m, i) => (
-            <li key={m.userId} className="card space-y-3">
-              <ProfileForm member={{ ...m, stations: stationsOf(m.site).map((s) => s.name), siteDays: Object.fromEntries(siteDaysMap.get(m.userId) ?? []) }} />
-              <BalanceForm userId={m.userId} year={year} vacationDays={yearly[i]!.vacationDays} vacationCarry={yearly[i]!.vacationCarry} overtimeCarryHours={yearly[i]!.overtimeCarryMin / 60} />
-            </li>
-          ))}
-        </ul>
-        {isAdmin(p) ? <NewMemberForm site={site.id} /> : <p className="text-sm text-charcoal-muted">{t('Neue Mitarbeiter legt ein Admin an.')}</p>}
+        {isAdmin(p) ? (
+          <details className="card">
+            <summary className="cursor-pointer font-semibold text-navy">{t('＋ Mitarbeiter hinzufügen')}</summary>
+            <div className="mt-3"><NewMemberForm site={site.id} /></div>
+          </details>
+        ) : (
+          <p className="text-sm text-charcoal-muted">{t('Neue Mitarbeiter legt ein Admin an.')}</p>
+        )}
       </section>
     </div>
   );
 }
-

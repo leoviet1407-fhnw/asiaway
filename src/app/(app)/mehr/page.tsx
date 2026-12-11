@@ -26,7 +26,7 @@ export default async function MorePage() {
     ...(isPlanner(p) ? [{ href: '/dienstplan/bedarf', label: t('Bedarf & Abdeckung'), text: t('Wie viele Personen gebraucht werden und wie viele gemeldet haben'), icon: 'chart' as const }] : []),
     ...(isPlanner(p) ? [{ href: '/dienstplan/saison', label: t('Feiertage & Ferienzeit'), text: t('Besondere Tage, Ferien-Limiten'), icon: 'sun' as const }] : []),
     ...(isPlanner(p) ? [{ href: '/dienstplan/uebersicht', label: t('Übersicht'), text: t('Alle Mitarbeiter, Diagramme zu Stunden, Ferien und Umsatz'), icon: 'chart' as const }] : []),
-    ...(isPlanner(p) ? [{ href: '/dienstplan/team', label: t('Team & Meldungen'), text: t('Wer hat gemeldet, Ferienanfragen, Mitarbeiter'), icon: 'users' as const }] : []),
+    ...(isPlanner(p) ? [{ href: '/dienstplan/team', label: t('Mitarbeiter'), text: t('Ferien und Überstunden freigeben, Verträge, Restaurants'), icon: 'users' as const }] : []),
   ];
   return (
     <div className="mx-auto max-w-md space-y-4">

@@ -108,7 +108,7 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
           )}
           {planner && (
             <Link href="/dienstplan/team" className="btn-secondary min-h-0 px-3 py-1.5 text-sm">
-              {t('Team & Meldungen')}
+              {t('Mitarbeiter')}
             </Link>
           )}
         </div>
@@ -132,7 +132,8 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
 
       {calendarUrl && <CalendarConnect httpsUrl={calendarUrl} />}
 
-      {planner && ROSTER_SITES.length > 1 && (
+      {/* everyone who works at more than one restaurant switches between their schedules */}
+      {sites.length > 1 && (
         <div className="flex gap-2">
           {sites.map((s) => (
             <Link key={s.id} href={href(week, s.id)} className={`chip px-3 py-1 ${s.id === site.id ? 'bg-brand-600 text-white' : 'bg-white text-charcoal ring-1 ring-surface-line'}`}>
@@ -175,7 +176,7 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
           {whatsapp && (
             <details className="card">
               <summary className="cursor-pointer text-lg font-semibold text-navy">{t('Per WhatsApp mitteilen')}</summary>
-              <p className="mt-2 text-sm text-charcoal-muted">{t('Ein Tipp öffnet WhatsApp mit dem fertigen Text. Mit Handynummer (Team & Meldungen) geht es direkt an die Person.')}</p>
+              <p className="mt-2 text-sm text-charcoal-muted">{t('Ein Tipp öffnet WhatsApp mit dem fertigen Text. Mit Handynummer (Mitarbeiter) geht es direkt an die Person.')}</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <a href={whatsapp.group} target="_blank" rel="noreferrer" className="btn-primary min-h-0 px-3 py-1.5 text-sm">{t('An die Gruppe')}</a>
                 {whatsapp.people.map((x) => (
