@@ -125,6 +125,8 @@ export interface RosterStation {
   /** Background of the cells on the plan (the colours of the paper plan). */
   readonly color: string;
   readonly textColor?: string;
+  /** The area (floor) it belongs to, for the service counts per area on the PDF. None: not counted per area. */
+  readonly group?: string;
 }
 
 /** The stations of each site. Edit to match the restaurants. */
@@ -138,10 +140,10 @@ export const ROSTER_STATIONS: Record<string, readonly RosterStation[]> = {
     { name: 'Office', title: 'Office – Administration', color: '#adb9ca' },
   ],
   winterthur: [
-    { name: 'EG Thai', title: 'EG – Thai Cuisine · BUBBLE TEA · À la carte', color: '#ffc000' },
-    { name: 'Buffet', title: 'LUNCH BUFFET – Self-Service', color: '#a9d18e' },
-    { name: '1. OG', title: '1. OG PAVILLON – Vietnamese Cuisine', color: '#f7cbee' },
-    { name: 'Sonntag OG', title: 'SONNTAG – OG – À la carte', color: '#f1b6e6' },
+    { name: 'EG Thai', title: 'EG – Thai Cuisine · BUBBLE TEA · À la carte', color: '#ffc000', group: 'EG' },
+    { name: 'Buffet', title: 'LUNCH BUFFET – Self-Service', color: '#a9d18e', group: 'Buffet' },
+    { name: '1. OG', title: '1. OG PAVILLON – Vietnamese Cuisine', color: '#f7cbee', group: 'OG' },
+    { name: 'Sonntag OG', title: 'SONNTAG – OG – À la carte', color: '#f1b6e6', group: 'OG' },
     { name: 'Tee & Tapioca', title: 'GREEN TEA, BLACK TEA AND TAPIOCA PEARLS', color: '#203864', textColor: '#ffffff' },
     { name: 'Reinigung', title: 'Reinigung Buffetbereich / Reiskocher', color: '#ffe699' },
     { name: 'Office', title: 'OFFICE – Administration', color: '#adb9ca' },

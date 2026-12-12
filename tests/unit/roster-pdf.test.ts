@@ -43,6 +43,23 @@ describe('roster PDF', () => {
     expect(b.byteLength).toBeGreaterThan(2000);
   });
 
+  it('fits a very full week by continuing on another page instead of overflowing', async () => {
+    const many: Shift[] = [];
+    let id = 0;
+    for (const station of ['EG Thai', 'Buffet', '1. OG', 'Sonntag OG', 'Reinigung', 'Office'])
+      for (let d = 21; d <= 27; d++) for (let k = 0; k < 6; k++) many.push({ ...shift(String(id++), 'Anna', `2026-12-${d}`, 600 + k * 60, 900 + k * 60, station), roleLabel: k % 2 ? 'Service, food runner, Tische' : null });
+    const pdf = await renderRosterPdf({ siteId: 'winterthur', siteName: 'Winterthur', weekStart: '2026-12-21', people, shifts: many, generatedAt: new Date() });
+    expect((await PDFDocument.load(pdf)).getPageCount()).toBeGreaterThan(2);
+  });
+
+  it('lists a person from the other site only in a week they work here', async () => {
+    const render = (s: Shift[]) => renderRosterPdf({ siteId: 'oerlikon', siteName: 'Oerlikon', weekStart: '2026-12-21', people: [person('Anna'), person('Gast')], guests: ['Gast'], shifts: s, generatedAt: new Date(),
+      absences: [{ userId: 'Anna', startDate: '2026-12-21', endDate: '2026-12-22', type: 'VACATION' }] });
+    const without = await render([shift('1', 'Anna', '2026-12-23', 630, 870, 'Service')]);
+    const withGuest = await render([shift('1', 'Anna', '2026-12-23', 630, 870, 'Service'), shift('2', 'Gast', '2026-12-24', 630, 870, 'Service')]);
+    expect(withGuest.byteLength).toBeGreaterThan(without.byteLength);
+  });
+
   it('orders people: Leitung on top, then Pensum from high to low, Aushilfen at the bottom', () => {
     const mix = [
       person('Zoe', { employmentType: 'ON_CALL', pensumPercent: null }),

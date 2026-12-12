@@ -27,6 +27,7 @@ export async function GET(request: Request) {
       siteName: site.name,
       weekStart: week,
       people: view.people,
+      guests: view.people.filter((x) => x.site !== site.id).map((x) => x.userId),
       shifts: view.shifts,
       elsewhere: view.elsewhere.map((s) => {
         const other = ROSTER_SITES.find((x) => x.id === s.site);

@@ -14,6 +14,7 @@ import {
   type RosterPerson,
   type Shift,
 } from '../../domain/roster';
+import { countWeekdays, dailyCreditMinutes } from '../../domain/hours';
 import { LOGO_PNG_BASE64 } from './logo-data';
 
 /**
@@ -80,6 +81,11 @@ export interface RosterPdfInput {
   /** A draft gets an "ENTWURF" watermark. */
   status?: 'DRAFT' | 'PUBLISHED';
   absences?: readonly Pick<Absence, 'userId' | 'startDate' | 'endDate' | 'type'>[];
+  /**
+   * People whose main site is another one (planned here now and then). On the person page they are
+   * listed only in a week they have a shift here.
+   */
+  guests?: readonly string[];
   /** Holidays, Silvester, closed days. */
   specialDays?: readonly { date: string; label: string; closed: boolean }[];
 }
@@ -181,11 +187,52 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
   };
 
   const covers = (s: Shift, w: { fromMin: number; toMin: number }) => s.userId !== null && s.startMin < w.toMin && s.endMin > w.fromMin;
-  const peopleIn = (date: string, w: { fromMin: number; toMin: number }) => new Set(input.shifts.filter((s) => s.date === date && covers(s, w)).map((s) => s.userId)).size;
-  const breakNote = (s: Shift) => (s.breakMin > 0 ? ` · P${s.breakMin}'` : '');
+  // where the site's stations name their area, only those count as service (not Office or cleaning)
+  const servesGuests = (s: Shift) => !stations.some((st) => st.group) || Boolean(stationOf(s.station)?.group);
+  const peopleIn = (date: string, w: { fromMin: number; toMin: number }) => new Set(input.shifts.filter((s) => s.date === date && covers(s, w) && servesGuests(s)).map((s) => s.userId)).size;
 
   // ---- Page 1: station plan ------------------------------------------------------------
   {
+    // One row per station. Each cell lists its people by start time; a shift's task (if any) is a
+    // small line under the time instead of a row of its own, so free-text tasks never split the plan.
+    // The page is laid out at scale 1 first; when that leaves room, everything (rows and text) grows
+    // until the plan fills the sheet, so it stays readable on the wall and on a phone.
+    const task = (s: Shift) => s.roleLabel?.trim() || null;
+    /** The small third line: the break (if any) and the task (if any). */
+    const smallLine = (s: Shift) => [s.breakMin > 0 ? `Pause ${s.breakMin}'` : '', task(s) ?? ''].filter(Boolean).join(' · ') || null;
+    const used = stations.map((station) => ({ station, inStation: input.shifts.filter((s) => s.station === station.name) })).filter((r) => r.inStation.length > 0);
+    const cellOf = (inStation: readonly Shift[], d: string, lunch: boolean) => inStation.filter((s) => s.date === d && isLunch(s.startMin) === lunch).sort((a, b) => a.startMin - b.startMin);
+    const entryH = (s: Shift, k: number) => (smallLine(s) ? 20 : 13.2) * k;
+    const cellH = (list: readonly Shift[], k: number) => list.reduce((n, s) => n + entryH(s, k), 0);
+    const titleSize = (k: number) => Math.min(7.2 * k, 9.5);
+    const titleLinesOf = (title: string, k: number) => wrap(title, bold, titleSize(k), labelW - 12).slice(0, 4);
+    const rowHOf = (r: (typeof used)[number], k: number) =>
+      Math.max(17 * k, titleLinesOf(r.station.title, k).length * titleSize(k) * 1.25 + 8, ...dates.flatMap((d) => [cellOf(r.inStation, d, true), cellOf(r.inStation, d, false)].map((l) => cellH(l, k) + 4.5 * k)));
+    // service counts per area (EG / OG …) next to the total, where a site has more than one area
+    const groupsIn = (date: string, w: { fromMin: number; toMin: number }) => {
+      const out = new Map<string, Set<string>>();
+      for (const s of input.shifts) {
+        const g = stationOf(s.station)?.group;
+        if (!g || s.date !== date || !covers(s, w)) continue;
+        if (!out.has(g)) out.set(g, new Set());
+        out.get(g)!.add(s.userId!);
+      }
+      const order = (g: string) => stations.findIndex((st) => st.group === g);
+      return [...out].sort((a, b) => order(a[0]) - order(b[0])).map(([g, ids]) => `${g} ${ids.size}`);
+    };
+    const anyBreakdown = dates.some((d) => [LUNCH_WINDOW, DINNER_WINDOW].some((w) => groupsIn(d, w).length > 1));
+    const countH = (k: number) => (anyBreakdown ? 22 : 14) * Math.min(k, 1.3);
+    const totalH = (k: number) => used.reduce((n, r) => n + rowHOf(r, k), 0) + 4 + countH(k);
+    const room = top - 32 - (bottom + 6);
+    let k = 1.7;
+    while (k > 1 && totalH(k) > room) k = Math.round((k - 0.05) * 100) / 100;
+    if (totalH(k) > room) k = 1; // too much for one page even at scale 1: it continues on the next page
+    /** The largest size up to `want` (never below `min`) at which the text fits the width. */
+    const sizeFor = (value: string, font: PDFFont, want: number, min: number, width: number) => {
+      const w1 = font.widthOfTextAtSize(safe(font, value), 1);
+      return Math.max(min, Math.min(want, (width * 0.97) / w1));
+    };
+
     let page = newPage('Dienstplan · Stationen');
     let y = dayHeader(page, ['STATIONEN']);
     const ensure = (need: number) => {
@@ -194,46 +241,44 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
         y = dayHeader(page, ['STATIONEN']);
       }
     };
-    for (const station of stations) {
-      const inStation = input.shifts.filter((s) => s.station === station.name);
-      if (inStation.length === 0) continue;
-      // One row per station. Each cell lists its people by start time; a shift's task (if any) is a
-      // small line under the time instead of a row of its own, so free-text tasks never split the plan.
-      const task = (s: Shift) => s.roleLabel?.trim() || null;
-      const entryH = (s: Shift) => (task(s) ? 20 : 13.2);
-      const cell = (d: string, lunch: boolean) => inStation.filter((s) => s.date === d && isLunch(s.startMin) === lunch).sort((a, b) => a.startMin - b.startMin);
-      const cellH = (list: Shift[]) => list.reduce((n, s) => n + entryH(s), 0);
-      // the station's full title, wrapped, in the label column (no separate heading strip)
-      const titleLines = wrap(station.title, bold, 7.2, labelW - 12).slice(0, 4);
-      const rowH = Math.max(17, titleLines.length * 9 + 8, ...dates.flatMap((d) => [cellH(cell(d, true)), cellH(cell(d, false))].map((h) => h + 4.5)));
+    for (const r of used) {
+      const { station, inStation } = r;
+      const rowH = rowHOf(r, k);
       ensure(rowH);
       const ink = station.textColor ? hex(station.textColor) : NAVY;
       box(page, M, y - rowH, labelW, rowH, hex(station.color));
-      titleLines.forEach((line, k) => text(page, line, M + 6, y - rowH / 2 + (titleLines.length / 2 - k) * 9 - 7, 7.2, bold, ink));
+      // the station's full title, wrapped, in the label column
+      const ts = titleSize(k);
+      const lines = titleLinesOf(station.title, k);
+      lines.forEach((line, n) => text(page, line, M + 6, y - rowH / 2 + ((lines.length - 1) / 2 - n) * ts * 1.25 - ts * 0.35, ts, bold, ink));
       dates.forEach((d, i) => {
         for (const lunch of [true, false]) {
           const x = M + labelW + i * 2 * colW + (lunch ? 0 : colW);
-          const list = cell(d, lunch);
+          const list = cellOf(inStation, d, lunch);
           box(page, x, y - rowH, colW, rowH, list.length ? hex(station.color) : GREY);
           // the cell is shared out in proportion to what each person shows (a task line takes more room),
           // each person centred in their band, a thin line between persons
-          const scale = rowH / Math.max(1, cellH(list));
+          const stretch = rowH / Math.max(1, cellH(list, k));
           let cursor = y;
-          list.forEach((s, k) => {
-            const band = entryH(s) * scale;
+          list.forEach((s, n) => {
+            const band = entryH(s, k) * stretch;
             const mid = cursor - band / 2;
-            if (k > 0) page.drawLine({ start: { x: x + 4, y: cursor }, end: { x: x + colW - 4, y: cursor }, thickness: 0.5, color: ink, opacity: 0.35 });
-            const label = task(s);
-            const nameY = label ? mid + 4.6 : mid + 1.8;
-            if (!s.userId) {
-              centered(page, 'OFFEN', x + colW / 2, nameY, 6.6, bold, RED);
-            } else {
-              centered(page, fit(names.get(s.userId) ?? '?', bold, 6.8, colW - 3), x + colW / 2, nameY, 6.8, bold, ink);
-            }
-            centered(page, `${formatTime(s.startMin)}-${formatTime(s.endMin)}${breakNote(s)}`, x + colW / 2, nameY - 7.2, 5.2, regular, ink);
+            if (n > 0) page.drawLine({ start: { x: x + 4, y: cursor }, end: { x: x + colW - 4, y: cursor }, thickness: 0.5, color: ink, opacity: 0.35 });
+            const label = smallLine(s);
+            const name = s.userId ? (names.get(s.userId) ?? '?') : 'OFFEN';
+            const nameSize = sizeFor(name, bold, Math.min(6.8 * k, 9.5), 6.8, colW - 4);
+            const time = `${formatTime(s.startMin)}-${formatTime(s.endMin)}`;
+            const timeSize = sizeFor(time, regular, Math.min(5.2 * k, 7.8), 4.6, colW - 3);
+            const taskSize = 4.6 * Math.min(k, 1.3);
+            // the block (name, time, task) centred on the band
+            const block = nameSize * 0.72 + 2 * k + timeSize * 0.72 + (label ? 2 * k + taskSize * 0.72 : 0);
+            const nameY = mid + block / 2 - nameSize * 0.72;
+            centered(page, fit(name, bold, nameSize, colW - 3), x + colW / 2, nameY, nameSize, bold, s.userId ? ink : RED);
+            const timeY = nameY - 2 * k - timeSize * 0.72 - 0.6;
+            centered(page, fit(time, regular, timeSize, colW - 3), x + colW / 2, timeY, timeSize, regular, ink);
             if (label) {
-              const v = fit(label, regular, 4.6, colW - 4);
-              page.drawText(v, { x: x + colW / 2 - regular.widthOfTextAtSize(v, 4.6) / 2, y: nameY - 13.4, size: 4.6, font: regular, color: ink, opacity: 0.7 });
+              const v = fit(label, regular, taskSize, colW - 4);
+              page.drawText(v, { x: x + colW / 2 - regular.widthOfTextAtSize(v, taskSize) / 2, y: timeY - 2 * k - taskSize * 0.72 - 0.4, size: taskSize, font: regular, color: ink, opacity: 0.7 });
             }
             cursor -= band;
           });
@@ -242,30 +287,54 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
       y -= rowH;
     }
     if (input.shifts.length === 0) text(page, 'Für diese Woche sind noch keine Schichten geplant.', M, y - 20, 9);
-    // How many people work each service
+    // How many people work each service, and per area where the site has several
     if (input.shifts.length > 0) {
-      ensure(18);
+      const ch = countH(k);
+      const cs = Math.min(k, 1.3);
+      ensure(ch + 4);
       y -= 4;
-      box(page, M, y - 14, labelW, 14, HEAD);
-      text(page, 'Personen im Service', M + 5, y - 10, 7, bold);
+      box(page, M, y - ch, labelW, ch, HEAD);
+      text(page, 'Personen im Service', M + 5, y - ch / 2 - 2.5 * cs, 7 * cs, bold);
       dates.forEach((d, i) => {
         for (const lunch of [true, false]) {
           const x = M + labelW + i * 2 * colW + (lunch ? 0 : colW);
-          const n = peopleIn(d, lunch ? LUNCH_WINDOW : DINNER_WINDOW);
-          box(page, x, y - 14, colW, 14, HEAD2);
-          centered(page, n > 0 ? String(n) : '–', x + colW / 2, y - 10, 7.4, bold, n > 0 ? NAVY : FAINT);
+          const w = lunch ? LUNCH_WINDOW : DINNER_WINDOW;
+          const n = peopleIn(d, w);
+          const parts = groupsIn(d, w);
+          box(page, x, y - ch, colW, ch, HEAD2);
+          const split = anyBreakdown && parts.length > 1;
+          centered(page, n > 0 ? String(n) : '–', x + colW / 2, split ? y - 9.5 * cs : y - ch / 2 - 2.6 * cs, 7.4 * cs, bold, n > 0 ? NAVY : FAINT);
+          if (split) {
+            const v = parts.join(' · ');
+            const size = sizeFor(v, regular, 5.4 * cs, 4.2, colW - 3);
+            centered(page, fit(v, regular, size, colW - 3), x + colW / 2, y - ch + 4 * cs, size, regular, MUTED);
+          }
         }
       });
     }
   }
 
   // ---- Page 2: plan by person ------------------------------------------------------------
-  const byPerson = orderPeople(input.people);
+  const guests = new Set(input.guests ?? []);
+  const team = orderPeople(input.people).filter((p) => !guests.has(p.userId) || input.shifts.some((s) => s.userId === p.userId));
+  // a row for everyone who works (here or at the other site) or is away this week; the rest are named in one line
+  const inWeek = (p: RosterPerson) =>
+    input.shifts.some((s) => s.userId === p.userId) ||
+    (input.elsewhere ?? []).some((s) => s.userId === p.userId) ||
+    (input.absences ?? []).some((a) => a.userId === p.userId && a.startDate <= dates[6]! && a.endDate >= dates[0]!);
+  const byPerson = team.filter(inWeek);
+  const idle = team.filter((p) => !inWeek(p));
   const minutesHere = (id: string) => input.shifts.filter((s) => s.userId === id).reduce((n, s) => n + shiftNetMinutes(s), 0);
   const elsewhereOf = (id: string) => (input.elsewhere ?? []).filter((s) => s.userId === id);
   // the weekly hours over every site: that is what the contract target is about
   const minutesOf = (id: string) => minutesHere(id) + elsewhereOf(id).reduce((n, s) => n + shiftNetMinutes(s), 0);
   const absenceOn = (id: string, date: string) => absences.find((a) => a.userId === id && a.startDate <= date && date <= a.endDate);
+  /** Holiday and sick weekdays of the week: they count as worked against the contract, as in the month totals. */
+  const creditOf = (id: string, pensum: number) => {
+    const days = absences.filter((a) => a.userId === id && (a.type === 'VACATION' || a.type === 'SICK')).reduce((n, a) => n + countWeekdays(a.startDate, a.endDate, dates[0]!, dates[6]!), 0);
+    const types = [...new Set(absences.filter((a) => a.userId === id && a.startDate <= dates[6]! && a.endDate >= dates[0]! && (a.type === 'VACATION' || a.type === 'SICK')).map((a) => ABSENCE_LABEL[a.type]))];
+    return { days, minutes: days * dailyCreditMinutes(pensum), label: types.join('/') };
+  };
   {
     let page = newPage('Dienstplan · Mitarbeitende');
     const nameW = 64;
@@ -284,10 +353,12 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
     for (const person of byPerson) {
       const mine = input.shifts.filter((s) => s.userId === person.userId);
       const cell = (d: string, lunch: boolean) => mine.filter((s) => s.date === d && isLunch(s.startMin) === lunch).sort((a, b) => a.startMin - b.startMin);
-      const most = Math.max(1, ...dates.flatMap((d) => [cell(d, true).length, cell(d, false).length]));
+      // a shift with a break needs a second line
+      const most = Math.max(1, ...dates.flatMap((d) => [cell(d, true), cell(d, false)].map((l) => l.reduce((n, s) => n + (s.breakMin > 0 ? 1.45 : 1), 0))));
       const abroad = elsewhereOf(person.userId);
       // a little taller when the hours box also says how much is worked at the other site
-      const rowH = Math.max(abroad.length > 0 ? 28 : 22, most * 9 + 8);
+      const hasNote = abroad.length > 0 || absences.some((a) => a.userId === person.userId && a.startDate <= dates[6]! && a.endDate >= dates[0]!);
+      const rowH = Math.max(hasNote ? 28 : 22, most * 9 + 8);
       if (y - rowH < bottom + 30) {
         page = newPage('Dienstplan · Mitarbeitende (Fortsetzung)');
         y = headerFor(page);
@@ -300,22 +371,28 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
       // hours against the contract
       box(page, M + nameW + contractW, y - rowH, hoursW, rowH, PAPER);
       const worked = minutesOf(person.userId);
+      const credit = hasPensum ? creditOf(person.userId, person.pensumPercent!) : { days: 0, minutes: 0, label: '' };
       const hx = M + nameW + contractW + 3;
-      // with shifts at the other site: the total on top, then what of it is worked there
-      const lift = abroad.length > 0 ? 3 : 0;
+      // small notes under the total: what is worked at the other site, holiday / sick days credited
+      const notes: string[] = [];
+      if (abroad.length > 0) notes.push(`davon ${hoursText(abroad.reduce((n, s) => n + shiftNetMinutes(s), 0))} ${[...new Set(abroad.map((s) => s.siteShort ?? s.siteName ?? s.site))].join(', ')}`);
+      if (credit.days > 0) notes.push(`+${credit.days} ${credit.days === 1 ? 'Tag' : 'Tage'} ${credit.label}`);
+      const lift = notes.length > 0 ? 3 : 0;
       text(page, worked > 0 ? hoursText(worked) : '–', hx, y - rowH / 2 + 1 + lift, 7.5, bold, worked > 0 ? NAVY : FAINT);
-      if (abroad.length > 0) {
-        const names = [...new Set(abroad.map((s) => s.siteShort ?? s.siteName ?? s.site))];
-        const note = `davon ${hoursText(abroad.reduce((n, s) => n + shiftNetMinutes(s), 0))} ${names.join(', ')}`;
-        text(page, fit(note, regular, 5, hoursW - 4), hx, y - rowH / 2 - 4, 5, regular, FAINT);
-      }
+      notes.slice(0, 1).forEach((note) => text(page, fit(note, regular, 5, hoursW - 4), hx, y - rowH / 2 - 4, 5, regular, FAINT));
       if (hasPensum) {
         const c = weeklyTargetCorridor(person.pensumPercent!);
-        const tone = worked < c.minMin ? WARN : worked > c.maxMin ? RED : OK;
+        // holiday and sick weekdays count as worked, so a week off does not look under-planned
+        // (credited days fill the target up to its top, never past it: a week with holidays is not "too much")
+        const counted = Math.max(worked, Math.min(worked + credit.minutes, c.maxMin));
+        const tone = worked > c.maxMin ? RED : counted < c.minMin ? WARN : OK;
         const barW = hoursW - 8;
-        const barY = y - rowH / 2 - (abroad.length > 0 ? 10 : 8);
+        const barY = y - rowH / 2 - (notes.length > 0 ? 10 : 8);
+        const scaleW = (m: number) => Math.min(barW, (m / (c.maxMin * 1.15)) * barW);
         page.drawRectangle({ x: hx, y: barY, width: barW, height: 3, color: rgb(0.85, 0.85, 0.83) });
-        page.drawRectangle({ x: hx, y: barY, width: Math.min(barW, (worked / (c.maxMin * 1.15)) * barW), height: 3, color: tone });
+        // credited days in a lighter shade after the worked hours
+        if (credit.minutes > 0) page.drawRectangle({ x: hx, y: barY, width: scaleW(counted), height: 3, color: tone, opacity: 0.4 });
+        page.drawRectangle({ x: hx, y: barY, width: scaleW(worked), height: 3, color: tone });
       }
       dates.forEach((d, i) => {
         const x0 = M + labelW + i * 2 * colW;
@@ -339,13 +416,20 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
               centered(page, fit(`in ${o.siteName ?? o.site}`, regular, 4.8, colW - 4), x + colW / 2, y - rowH / 2 - 5, 4.8, regular, FAINT);
             } else centered(page, '-', x + colW / 2, y - rowH / 2 - 2, 7, regular, FAINT);
           }
-          list.forEach((s, k) => {
+          // a shift with a break gets a taller band, for its "Pause" line
+          const weight = (s: Shift) => (s.breakMin > 0 ? 1.45 : 1);
+          const unit = rowH / Math.max(1, list.reduce((n, s) => n + weight(s), 0));
+          let cursor = y;
+          list.forEach((s) => {
             const st = stationOf(s.station);
-            const band = rowH / list.length;
-            box(page, x, y - (k + 1) * band, colW, band, hex(st?.color ?? '#e3e1df'));
+            const band = unit * weight(s);
+            box(page, x, cursor - band, colW, band, hex(st?.color ?? '#e3e1df'));
             const ink = st?.textColor ? hex(st.textColor) : NAVY;
-            centered(page, `${formatTime(s.startMin)} - ${formatTime(s.endMin)}`, x + colW / 2, y - k * band - band / 2 - 0.5, 6, bold, ink);
-            if (s.breakMin > 0) centered(page, `Pause ${s.breakMin}'`, x + colW / 2, y - k * band - band / 2 - 6.6, 4.8, regular, ink);
+            const mid = cursor - band / 2;
+            const timeY = s.breakMin > 0 ? mid + 1 : mid - 2;
+            centered(page, `${formatTime(s.startMin)} - ${formatTime(s.endMin)}`, x + colW / 2, timeY, 6, bold, ink);
+            if (s.breakMin > 0) centered(page, `Pause ${s.breakMin}'`, x + colW / 2, timeY - 6.4, 4.8, regular, ink);
+            cursor -= band;
           });
         }
       });
@@ -384,7 +468,14 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
       centered(page, s.name, lx + w / 2, y - 8.5, 6.5, bold, s.textColor ? hex(s.textColor) : NAVY);
       lx += w + 4;
     }
-    text(page, "P30' = Pause in Minuten, nicht zeitlich festgelegt: jede Person nimmt sie, wann sie möchte. Die Pause ist in den Stunden schon abgezogen.", M, y - 25, 6.4, regular, MUTED);
+    text(page, "Pause 30' = Pause in Minuten, nicht zeitlich festgelegt: jede Person nimmt sie, wann sie möchte. Die Pause ist in den Stunden schon abgezogen.", M, y - 25, 6.4, regular, MUTED);
+    if (idle.length > 0) {
+      const who = idle.map((p) => `${p.name} (${p.pensumPercent ? `${p.pensumPercent} %` : p.employmentType === 'MANAGEMENT' ? 'Leitung' : EMPLOYMENT_LABEL[p.employmentType]})`).join(', ');
+      // people with a Pensum and no shift are worth a second look, so the line is in the warning colour then
+      const warn = idle.some((p) => p.pensumPercent);
+      text(page, fit(`Diese Woche nicht eingeplant: ${who}`, regular, 6.8, W - 2 * M), M, y - 37, 6.8, regular, warn ? WARN : MUTED);
+      y -= 12;
+    }
 
     // What the Leitung wants to know at a glance, in four short columns
     y -= 44;
@@ -401,7 +492,8 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
       items.slice(0, 5).forEach((it, k) => text(page, fit(it.t, regular, 7, colWidth - 12), x, y - 23 - k * 10, 7, regular, it.c ?? NAVY));
       if (items.length > 5) text(page, `… und ${items.length - 5} weitere`, x, y - 23 - 5 * 10, 6.4, regular, MUTED);
     };
-    const weekAbs = absences.filter((a) => a.startDate <= dates[6]! && a.endDate >= dates[0]!);
+    const listed = new Set(byPerson.map((p) => p.userId));
+    const weekAbs = absences.filter((a) => a.startDate <= dates[6]! && a.endDate >= dates[0]! && listed.has(a.userId));
     column(0, 'FERIEN & ABWESENHEIT', weekAbs.length ? weekAbs.map((a) => ({ t: `${names.get(a.userId) ?? '?'}: ${ABSENCE_LABEL[a.type]} ${dm(a.startDate < dates[0]! ? dates[0]! : a.startDate)}${a.endDate > a.startDate ? `–${dm(a.endDate > dates[6]! ? dates[6]! : a.endDate)}` : ''}` })) : [{ t: 'Keine', c: MUTED }]);
     const sp = dates.filter((d) => specials.has(d));
     column(1, 'BESONDERE TAGE', sp.length ? sp.map((d) => ({ t: `${weekdayShort(d)} ${dm(d)}: ${specials.get(d)!.label}${specials.get(d)!.closed ? ' (geschlossen)' : ''}` })) : [{ t: 'Keine', c: MUTED }]);
