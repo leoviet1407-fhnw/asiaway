@@ -123,6 +123,21 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
     while (v.length > 1 && font.widthOfTextAtSize(`${v}…`, size) > width) v = v.slice(0, -1);
     return `${v.trimEnd()}…`;
   };
+  /** The text broken into lines that fit into the width (a word too long is cut with "…"). */
+  const wrap = (value: string, font: PDFFont, size: number, width: number): string[] => {
+    const lines: string[] = [];
+    let line = '';
+    for (const word of safe(font, value).split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (font.widthOfTextAtSize(next, size) <= width || !line) line = next;
+      else {
+        lines.push(line);
+        line = word;
+      }
+    }
+    if (line) lines.push(line);
+    return lines.map((l) => fit(l, font, size, width));
+  };
   const box = (page: PDFPage, x: number, y: number, w: number, h: number, color: ReturnType<typeof rgb>) => page.drawRectangle({ x, y, width: w, height: h, color, borderColor: LINE, borderWidth: 0.8 });
 
   const newPage = (title: string) => {
@@ -182,48 +197,49 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
     for (const station of stations) {
       const inStation = input.shifts.filter((s) => s.station === station.name);
       if (inStation.length === 0) continue;
-      ensure(13 + 20);
-      box(page, M, y - 13, W - 2 * M, 13, PAPER);
-      page.drawRectangle({ x: M, y: y - 13, width: 4, height: 13, color: hex(station.color) });
-      text(page, fit(station.title, bold, 7.5, W - 2 * M - 12), M + 9, y - 9.4, 7.5, bold);
-      y -= 13;
-      const labels = [...new Set(inStation.map((s) => s.roleLabel ?? 'Schicht'))].sort((a, b) => {
-        const first = (l: string) => Math.min(...inStation.filter((s) => (s.roleLabel ?? 'Schicht') === l).map((s) => s.startMin));
-        return first(a) - first(b);
+      // One row per station. Each cell lists its people by start time; a shift's task (if any) is a
+      // small line under the time instead of a row of its own, so free-text tasks never split the plan.
+      const task = (s: Shift) => s.roleLabel?.trim() || null;
+      const entryH = (s: Shift) => (task(s) ? 20 : 13.2);
+      const cell = (d: string, lunch: boolean) => inStation.filter((s) => s.date === d && isLunch(s.startMin) === lunch).sort((a, b) => a.startMin - b.startMin);
+      const cellH = (list: Shift[]) => list.reduce((n, s) => n + entryH(s), 0);
+      // the station's full title, wrapped, in the label column (no separate heading strip)
+      const titleLines = wrap(station.title, bold, 7.2, labelW - 12).slice(0, 4);
+      const rowH = Math.max(17, titleLines.length * 9 + 8, ...dates.flatMap((d) => [cellH(cell(d, true)), cellH(cell(d, false))].map((h) => h + 4.5)));
+      ensure(rowH);
+      const ink = station.textColor ? hex(station.textColor) : NAVY;
+      box(page, M, y - rowH, labelW, rowH, hex(station.color));
+      titleLines.forEach((line, k) => text(page, line, M + 6, y - rowH / 2 + (titleLines.length / 2 - k) * 9 - 7, 7.2, bold, ink));
+      dates.forEach((d, i) => {
+        for (const lunch of [true, false]) {
+          const x = M + labelW + i * 2 * colW + (lunch ? 0 : colW);
+          const list = cell(d, lunch);
+          box(page, x, y - rowH, colW, rowH, list.length ? hex(station.color) : GREY);
+          // the cell is shared out in proportion to what each person shows (a task line takes more room),
+          // each person centred in their band, a thin line between persons
+          const scale = rowH / Math.max(1, cellH(list));
+          let cursor = y;
+          list.forEach((s, k) => {
+            const band = entryH(s) * scale;
+            const mid = cursor - band / 2;
+            if (k > 0) page.drawLine({ start: { x: x + 4, y: cursor }, end: { x: x + colW - 4, y: cursor }, thickness: 0.5, color: ink, opacity: 0.35 });
+            const label = task(s);
+            const nameY = label ? mid + 4.6 : mid + 1.8;
+            if (!s.userId) {
+              centered(page, 'OFFEN', x + colW / 2, nameY, 6.6, bold, RED);
+            } else {
+              centered(page, fit(names.get(s.userId) ?? '?', bold, 6.8, colW - 3), x + colW / 2, nameY, 6.8, bold, ink);
+            }
+            centered(page, `${formatTime(s.startMin)}-${formatTime(s.endMin)}${breakNote(s)}`, x + colW / 2, nameY - 7.2, 5.2, regular, ink);
+            if (label) {
+              const v = fit(label, regular, 4.6, colW - 4);
+              page.drawText(v, { x: x + colW / 2 - regular.widthOfTextAtSize(v, 4.6) / 2, y: nameY - 13.4, size: 4.6, font: regular, color: ink, opacity: 0.7 });
+            }
+            cursor -= band;
+          });
+        }
       });
-      for (const label of labels) {
-        const rowShifts = inStation.filter((s) => (s.roleLabel ?? 'Schicht') === label);
-        const cell = (d: string, lunch: boolean) => rowShifts.filter((s) => s.date === d && isLunch(s.startMin) === lunch).sort((a, b) => a.startMin - b.startMin);
-        const most = Math.max(1, ...dates.flatMap((d) => [cell(d, true).length, cell(d, false).length]));
-        const rowH = Math.max(17, most * 13.2 + 4.5);
-        ensure(rowH);
-        const ink = station.textColor ? hex(station.textColor) : NAVY;
-        box(page, M, y - rowH, labelW, rowH, hex(station.color));
-        const first = Math.min(...rowShifts.map((s) => s.startMin));
-        text(page, `${formatTime(first)}`, M + 5, y - rowH / 2 - 2, 6.8, bold, ink);
-        text(page, fit(label, regular, 7, labelW - 40), M + 33, y - rowH / 2 - 2, 7, regular, ink);
-        dates.forEach((d, i) => {
-          for (const lunch of [true, false]) {
-            const x = M + labelW + i * 2 * colW + (lunch ? 0 : colW);
-            const list = cell(d, lunch);
-            box(page, x, y - rowH, colW, rowH, list.length ? hex(station.color) : GREY);
-            // every person gets an equal band, centred in it (one person = centred in the whole cell),
-            // and a thin line separates the persons
-            const band = rowH / Math.max(1, list.length);
-            list.forEach((s, k) => {
-              const mid = y - k * band - band / 2;
-              if (k > 0) page.drawLine({ start: { x: x + 4, y: y - k * band }, end: { x: x + colW - 4, y: y - k * band }, thickness: 0.5, color: ink, opacity: 0.35 });
-              if (!s.userId) {
-                centered(page, 'OFFEN', x + colW / 2, mid + 1.8, 6.6, bold, RED);
-              } else {
-                centered(page, fit(names.get(s.userId) ?? '?', bold, 6.8, colW - 3), x + colW / 2, mid + 1.8, 6.8, bold, ink);
-              }
-              centered(page, `${formatTime(s.startMin)}-${formatTime(s.endMin)}${breakNote(s)}`, x + colW / 2, mid - 5.4, 5.2, regular, ink);
-            });
-          }
-        });
-        y -= rowH;
-      }
+      y -= rowH;
     }
     if (input.shifts.length === 0) text(page, 'Für diese Woche sind noch keine Schichten geplant.', M, y - 20, 9);
     // How many people work each service
