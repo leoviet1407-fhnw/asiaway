@@ -13,6 +13,7 @@ import { requestChange } from '../services/change-request-service';
 import { getMonthHours, getVacationBalance } from '../services/hours-service';
 import { getSiteDays } from '../services/pattern-service';
 import { deleteShift, getProfile, getWeekView, listMyShifts, listPendingAbsences, listTeam, requestAbsence, saveShift, sitesFor } from '../services/roster-service';
+import { pensumTier } from '../../domain/suggest';
 import { listGaps, suggestWeek } from '../services/suggest-service';
 
 /**
@@ -62,7 +63,10 @@ export function buildMcpServer(db: AppDatabase, p: Principal, now = () => new Da
         'AsiaWay Staff: staff schedule (Dienstplan) of the AsiaWay restaurants Oerlikon and Winterthur. ' +
         'All tools act as the signed-in person with their rights. Dates are YYYY-MM-DD, times HH:MM (24 h, Europe/Zurich). ' +
         'Weeks start on Monday. Planners can only edit DRAFT weeks; they publish in the app themselves. ' +
-        'Before planning, read get_week and list_team, and check find_gaps afterwards. Tool errors explain which rule was broken.',
+        'Before planning, read get_week and list_team, and check find_gaps afterwards. Tool errors explain which rule was broken. ' +
+        'RULE: always give shifts to staff with a Pensum (FULL_TIME / PART_TIME contract) first, as long as they have hours left in their week; ' +
+        'use Aushilfen (ON_CALL) and the Leitung (MANAGEMENT) only when no Pensum person can take the shift (holiday, unavailable, rest time, or their week is full). ' +
+        'find_gaps lists candidates in this order and marks each with priority 1 (Pensum, hours open), 2 (no Pensum) or 3 (Pensum, week full).',
     },
   );
   const planner = isPlanner(p);
@@ -216,11 +220,26 @@ export function buildMcpServer(db: AppDatabase, p: Principal, now = () => new Da
 
   server.registerTool(
     'find_gaps',
-    { title: 'Gaps in a week', description: 'Lunch/Dinner services of a week that have fewer people than needed, with who could fill each one and at what time.', inputSchema: { site: siteId, week: isoDate }, annotations: { readOnlyHint: true } },
+    { title: 'Gaps in a week', description: 'Lunch/Dinner services of a week that have fewer people than needed, with who could fill each one and at what time. Candidates come in priority order: Pensum staff with hours left first; take the first one that fits.', inputSchema: { site: siteId, week: isoDate }, annotations: { readOnlyHint: true } },
     ({ site, week }) =>
       run(async () => {
         const gaps = await listGaps(db, p, site, mondayOf(week));
-        return gaps.map((g) => ({ date: g.date, weekday: weekday(g.date), service: g.service, missing: g.missing, candidates: g.candidates.map((c) => ({ personId: c.userId, name: c.name, start: formatTime(c.startMin), end: formatTime(c.endMin) })) }));
+        return gaps.map((g) => ({
+          date: g.date,
+          weekday: weekday(g.date),
+          service: g.service,
+          missing: g.missing,
+          // already sorted: Pensum staff with open hours first
+          candidates: g.candidates.map((c) => ({
+            personId: c.userId,
+            name: c.name,
+            start: formatTime(c.startMin),
+            end: formatTime(c.endMin),
+            priority: pensumTier(c.leftMinutes !== null, c.leftMinutes) + 1,
+            pensum: c.leftMinutes !== null,
+            hoursLeftThisWeek: c.leftMinutes === null ? null : Math.round(c.leftMinutes / 15) / 4,
+          })),
+        }));
       }),
   );
 
@@ -228,7 +247,7 @@ export function buildMcpServer(db: AppDatabase, p: Principal, now = () => new Da
     'suggest_week',
     {
       title: 'Suggest a week (draft)',
-      description: "Fills an EMPTY draft week with the app's own suggestion (needs, availability, contracts, rest times). Use it as a starting point, then adjust with save_shift / delete_shift. Does not publish.",
+      description: "Fills an EMPTY draft week with the app's own suggestion (needs, availability, contracts, rest times; Pensum staff first). Use it as a starting point, then adjust with save_shift / delete_shift. Does not publish.",
       inputSchema: { site: siteId, week: isoDate },
     },
     ({ site, week }) =>
@@ -246,7 +265,8 @@ export function buildMcpServer(db: AppDatabase, p: Principal, now = () => new Da
       title: 'Add or change a shift (draft only)',
       description:
         'Adds a shift, or changes one when id is given. Only in DRAFT weeks from next week on. personId from get_week/list_team, or null for an open shift. ' +
-        'station must be one of the stations from get_week. The legal break is added automatically. Does not publish.',
+        'station must be one of the stations from get_week. The legal break is added automatically. Does not publish. ' +
+        'Give the shift to a person with a Pensum who still has hours this week before an Aushilfe or the Leitung (see find_gaps priority).',
       inputSchema: { id: z.string().uuid().optional(), site: siteId, date: isoDate, personId: z.string().uuid().nullable(), start: time, end: time, station: z.string(), breakMin: z.number().int().min(0).max(180).optional() },
     },
     ({ id, site, date, personId, start, end, station, breakMin }) =>

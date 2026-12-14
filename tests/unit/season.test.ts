@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { easterSunday, swissHolidays, vacationConflict, needFor } from '@/domain/season';
-import { findGaps, suggestShifts } from '@/domain/suggest';
+import { easterSunday, swissHolidays, vacationConflict, vacationLimitOn, needFor } from '@/domain/season';
+import { findGaps, pensumTier, suggestShifts } from '@/domain/suggest';
 import { dayHoursOf, type AvailabilityDay } from '@/domain/roster';
 
 describe('holiday season', () => {
@@ -31,6 +31,17 @@ describe('holiday season', () => {
     expect(vacationConflict({ rules, others, userId: 'c', startDate: '2026-12-21', endDate: '2026-12-23' })).toBeNull();
     expect(vacationConflict({ rules, others, userId: 'c', startDate: '2026-12-23', endDate: '2026-12-28' })).toMatchObject({ date: '2026-12-25', count: 2, max: 2 });
     expect(vacationConflict({ rules, others, userId: 'c', startDate: '2027-02-01', endDate: '2027-02-03' })).toBeNull();
+  });
+
+  it('a standard limit per day applies where no period limit does', () => {
+    const rules = [{ label: 'Weihnachtszeit', startDate: '2026-12-20', endDate: '2027-01-02', maxPeople: 3 }];
+    expect(vacationLimitOn('2026-12-24', rules, 1)).toEqual({ label: 'Weihnachtszeit', maxPeople: 3 }); // the period wins, even if looser
+    expect(vacationLimitOn('2027-02-01', rules, 1)).toEqual({ label: 'Standard-Limite', maxPeople: 1 });
+    expect(vacationLimitOn('2027-02-01', rules, null)).toBeNull();
+    const others = [{ userId: 'a', startDate: '2027-02-02', endDate: '2027-02-02' }];
+    expect(vacationConflict({ rules, dailyMax: 1, others, userId: 'c', startDate: '2027-02-01', endDate: '2027-02-03' })).toMatchObject({ date: '2027-02-02', label: 'Standard-Limite', count: 1, max: 1 });
+    expect(vacationConflict({ rules, dailyMax: 2, others, userId: 'c', startDate: '2027-02-01', endDate: '2027-02-03' })).toBeNull();
+    expect(vacationConflict({ rules, others, userId: 'c', startDate: '2027-02-01', endDate: '2027-02-03' })).toBeNull(); // no standard limit set
   });
 });
 
@@ -90,6 +101,24 @@ describe('roster suggestion', () => {
     expect(g).toHaveLength(1); // lunch is covered, dinner is short by 2
     expect(g[0]).toMatchObject({ date: days[0], service: 'DINNER', missing: 2 });
     expect(g[0]!.candidates.map((c) => c.userId)).toEqual(['full', 'casual']); // part is on holiday; full already works that day
+  });
+
+  it('always prioritises Pensum staff: hours open first, Aushilfe next, a full week last', () => {
+    expect([pensumTier(true, 60), pensumTier(false, null), pensumTier(true, 0), pensumTier(true, -30)]).toEqual([0, 1, 2, 2]);
+    const date = days[0]!;
+    const one = [{ lunchPeople: 0, dinnerPeople: 1 }, ...needs.slice(1).map(() => ({ lunchPeople: 0, dinnerPeople: 0 }))];
+    // the Aushilfe already works lunch, the part-timer has only 2 h left (too few for the "contract" pass):
+    // before this rule the Aushilfe got dinner because she already worked that day
+    const short = [people[2]!, { ...people[1]!, plannedMinutes: Math.round(0.5 * 42.5 * 60) - 120 }];
+    const lunch = [{ userId: 'casual', date, startMin: 10 * 60 + 30, endMin: 14 * 60 + 30 }];
+    const offers = [whole('casual', date), whole('part', date)];
+    expect(suggestShifts({ weekStart: week, people: short, needs: one, offers, away: () => false, existing: lunch }).shifts.map((x) => x.userId)).toEqual(['part']);
+    // a Pensum person whose week is already full comes after the Aushilfe
+    const full = [people[2]!, { ...people[1]!, plannedMinutes: 30 * 60 }];
+    expect(suggestShifts({ weekStart: week, people: full, needs: one, offers, away: () => false }).shifts.map((x) => x.userId)).toEqual(['casual']);
+    // "Wer kann diese Lücke füllen?" uses the same order
+    const g = findGaps({ weekStart: week, people: short, needs: one, offers, away: () => false, planned: lunch });
+    expect(g[0]!.candidates.map((c) => c.userId)).toEqual(['part', 'casual']);
   });
 
   describe('Oerlikon opening hours', () => {

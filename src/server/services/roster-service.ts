@@ -32,7 +32,7 @@ import {
 } from '../../domain/roster';
 import { todayIso } from '../../lib/dates';
 import { hashPassword } from '../auth/password';
-import { assertVacationAllowed } from './season-service';
+import { assertVacationAllowed, vacationLimitBreaches } from './season-service';
 import { getSiteDays } from './pattern-service';
 import { audit } from '../audit';
 import type { AppDatabase } from '../db/client';
@@ -346,6 +346,10 @@ export async function getWeekView(db: AppDatabase, p: Principal, siteId: string,
       if (s.userId && dayHoursOf(siteId, s.date).closed) {
         violations.push({ severity: 'warn', code: 'CLOSED', userId: s.userId, date: s.date, message: `${people.find((x) => x.userId === s.userId)?.name ?? ''}, ${s.date.slice(8)}.${s.date.slice(5, 7)}.: an diesem Tag ist das Restaurant geschlossen.` });
       }
+    }
+    // More people on holiday on one day than the site's holiday limit allows (the Leitung may enter past it)
+    for (const b of await vacationLimitBreaches(db, siteId, dates[0]!, dates[6]!)) {
+      violations.push({ severity: 'warn', code: 'VACATION_LIMIT', date: b.date, message: `${b.date.slice(8)}.${b.date.slice(5, 7)}.: ${b.count} Personen in Ferien (${b.names.join(', ')}), erlaubt sind ${b.max}.` });
     }
     // Someone planned on a weekday they normally do not work at this site
     const siteDayRows = await getSiteDays(db, ids);

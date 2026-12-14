@@ -1,8 +1,8 @@
 /**
  * "Plan vorschlagen" and "Wer kann diese Lücke füllen?". Pure functions, no database.
  *
- * A draft fills Lunch and Dinner per day from the staffing need: people furthest below their
- * contract come first, people who already work that day take the second service too, and a
+ * A draft fills Lunch and Dinner per day from the staffing need: staff with a Pensum always come
+ * first (most hours still owed first), Aushilfen and the Leitung only after them, people who already work that day take the second service too, and a
  * person's usual times (e.g. Yen 17:00–21:30) are used as they are. The opening hours of the site
  * decide the times: staff arrive 30–60 min before opening (first person 60, the others 30), a
  * closed day gets nobody, and on a day that is open all day (Saturday in Oerlikon) staff stay the
@@ -52,6 +52,16 @@ const COVER_MIN = 90;
 const overlap = (aFrom: number, aTo: number, bFrom: number, bTo: number) => Math.min(aTo, bTo) - Math.max(aFrom, bFrom);
 const target = (p: SuggestPerson) => (p.pensumPercent && (p.employmentType === 'FULL_TIME' || p.employmentType === 'PART_TIME') ? weeklyMinutes(p.pensumPercent) : null);
 const net = (start: number, end: number) => end - start - requiredBreakMin(start, end);
+
+/**
+ * Pensum staff always come first: 0 = has a Pensum and hours still open this week,
+ * 1 = no Pensum (Aushilfe, Leitung), 2 = has a Pensum but its week is already full
+ * (they only come after the others, so nobody is pushed into overtime).
+ */
+export function pensumTier(hasPensum: boolean, leftMinutes: number | null): 0 | 1 | 2 {
+  if (!hasPensum) return 1;
+  return leftMinutes !== null && leftMinutes > 0 ? 0 : 2;
+}
 
 /** The times a person would work for a service, or null if they cannot (too short, not offered). */
 export function shiftSpan(person: SuggestPerson, offer: AvailabilityDay | undefined, service: Service, win: ServiceWindow = service === 'LUNCH' ? LUNCH_WINDOW : DINNER_WINDOW, lead = 0): { start: number; end: number } | null {
@@ -119,9 +129,10 @@ export function suggestShifts(input: {
               return { p, span, left, hasToday: today.has(p.userId) };
             })
             .filter((c): c is NonNullable<typeof c> => c !== null)
-            // on a Sunday the people with the fewest Sundays this month come first (everybody works at least one);
-            // then already working today (one block of the day), then the most hours still owed; casual staff last
-            .sort((a, b) => (weekdayNo(date) === 7 ? (sundayCount.get(a.p.userId) ?? 0) - (sundayCount.get(b.p.userId) ?? 0) : 0) || Number(b.hasToday) - Number(a.hasToday) || b.left - a.left || a.p.name.localeCompare(b.p.name));
+            // Pensum staff with open hours always first (see pensumTier); then, on a Sunday, the people with the
+            // fewest Sundays this month (everybody works at least one); then already working today (one block of
+            // the day), then the most hours still owed
+            .sort((a, b) => pensumTier(target(a.p) !== null, a.left) - pensumTier(target(b.p) !== null, b.left) || (weekdayNo(date) === 7 ? (sundayCount.get(a.p.userId) ?? 0) - (sundayCount.get(b.p.userId) ?? 0) : 0) || Number(b.hasToday) - Number(a.hasToday) || b.left - a.left || a.p.name.localeCompare(b.p.name));
           const pick = candidates[0];
           if (!pick) break;
           const offer = input.offers.find((o) => o.userId === pick.p.userId && o.date === date);
@@ -207,7 +218,8 @@ export function findGaps(input: {
         const done = p.plannedMinutes + input.planned.filter((s) => s.userId === p.userId).reduce((n, s) => n + shiftNetMinutes({ startMin: s.startMin, endMin: s.endMin, breakMin: s.breakMin ?? 0 }), 0);
         candidates.push({ userId: p.userId, name: p.name, startMin: span.start, endMin: span.end, leftMinutes: t === null ? null : t - done, worksThatDay: day.some((s) => s.userId === p.userId) });
       }
-      candidates.sort((a, b) => (weekdayNo(date) === 7 ? (people.find((x) => x.userId === a.userId)?.sundays ?? 0) - (people.find((x) => x.userId === b.userId)?.sundays ?? 0) : 0) || Number(b.worksThatDay) - Number(a.worksThatDay) || (b.leftMinutes ?? -1) - (a.leftMinutes ?? -1) || a.name.localeCompare(b.name));
+      // Pensum staff with open hours first, the same order as "Plan vorschlagen"
+      candidates.sort((a, b) => pensumTier(a.leftMinutes !== null, a.leftMinutes) - pensumTier(b.leftMinutes !== null, b.leftMinutes) || (weekdayNo(date) === 7 ? (people.find((x) => x.userId === a.userId)?.sundays ?? 0) - (people.find((x) => x.userId === b.userId)?.sundays ?? 0) : 0) || Number(b.worksThatDay) - Number(a.worksThatDay) || (b.leftMinutes ?? -1) - (a.leftMinutes ?? -1) || a.name.localeCompare(b.name));
       out.push({ date, service, missing, candidates });
     }
   });

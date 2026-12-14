@@ -75,19 +75,34 @@ export interface VacationConflict {
   max: number;
 }
 
+/** Label of the standard limit that applies every day without a limit of its own. */
+export const DAILY_LIMIT_LABEL = 'Standard-Limite';
+
+/**
+ * The limit that applies on a date: the strictest holiday limit of a period that contains the
+ * date, otherwise the standard daily limit of the site (null = no limit at all).
+ */
+export function vacationLimitOn(date: string, rules: readonly VacationRule[], dailyMax: number | null | undefined): { label: string; maxPeople: number } | null {
+  const rule = rules.filter((r) => r.startDate <= date && date <= r.endDate).sort((a, b) => a.maxPeople - b.maxPeople)[0];
+  if (rule) return { label: rule.label, maxPeople: rule.maxPeople };
+  return dailyMax == null ? null : { label: DAILY_LIMIT_LABEL, maxPeople: dailyMax };
+}
+
 /**
  * The first day of a holiday request on which a rule would be exceeded, or null.
  * `others` = holidays (requested or approved) of other people of the same site.
+ * `dailyMax` = the site's standard limit, used on days no period limit covers.
  */
 export function vacationConflict(input: {
   rules: readonly VacationRule[];
+  dailyMax?: number | null;
   others: readonly { userId: string; startDate: string; endDate: string }[];
   userId: string;
   startDate: string;
   endDate: string;
 }): VacationConflict | null {
   for (const date of eachDate(input.startDate, input.endDate)) {
-    const rule = input.rules.filter((r) => r.startDate <= date && date <= r.endDate).sort((a, b) => a.maxPeople - b.maxPeople)[0];
+    const rule = vacationLimitOn(date, input.rules, input.dailyMax);
     if (!rule) continue;
     const away = new Set(input.others.filter((o) => o.userId !== input.userId && o.startDate <= date && date <= o.endDate).map((o) => o.userId)).size;
     if (away + 1 > rule.maxPeople) return { date, label: rule.label, count: away, max: rule.maxPeople };

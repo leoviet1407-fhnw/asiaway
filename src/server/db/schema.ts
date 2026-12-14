@@ -463,6 +463,11 @@ export const vacationRules = pgTable('vacation_rules', {
   maxPeople: integer('max_people').notNull(),
 });
 
+export const siteSettings = pgTable('site_settings', {
+  site: text('site').primaryKey(),
+  vacationMaxPerDay: integer('vacation_max_per_day'),
+});
+
 export const siteDays = pgTable('site_days', {
   userId: uuid('user_id').notNull(),
   site: text('site').notNull(),

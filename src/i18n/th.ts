@@ -745,6 +745,12 @@ export const TH: Record<string, string> = {
   "Ferien-Limiten": "ขีดจำกัดวันลา",
   "In diesem Zeitraum dürfen höchstens so viele Personen gleichzeitig Ferien haben. Mitarbeiter können darüber hinaus nichts anfragen. Die Leitung kann Ferien trotzdem direkt eintragen.": "ในช่วงนี้มีคนลาพักร้อนพร้อมกันได้ไม่เกินจำนวนนี้ พนักงานจะขอเกินไม่ได้ ผู้จัดการยังบันทึกวันลาได้โดยตรง",
   "Noch keine Limiten.": "ยังไม่มีขีดจำกัด",
+  "Standard-Limite pro Tag": "ขีดจำกัดมาตรฐานต่อวัน",
+  "So viele Personen dürfen an jedem Tag des Jahres gleichzeitig Ferien haben. Ein Zeitraum unten mit eigener Limite gilt an seinen Tagen stattdessen. Leer lassen = keine Limite.": "จำนวนคนที่ลาพักร้อนพร้อมกันได้ในทุกวันของปี ช่วงเวลาด้านล่างที่มีขีดจำกัดของตัวเองจะใช้แทนในวันเหล่านั้น เว้นว่าง = ไม่จำกัด",
+  "Höchstens pro Tag": "สูงสุดต่อวัน",
+  "Keine Standard-Limite.": "ไม่มีขีดจำกัดมาตรฐาน",
+  "Höchstens {n} Personen pro Tag.": "ไม่เกิน {n} คนต่อวัน",
+  "Standard-Limite": "ขีดจำกัดมาตรฐาน",
   "Neujahr": "ปีใหม่",
   "Berchtoldstag": "วันแบร์ชโทลด์ (2 ม.ค.)",
   "Karfreitag": "วันศุกร์ประเสริฐ",
@@ -1062,6 +1068,7 @@ const OUT: Record<string, string> = {
   "^(.+), (\\d{2}\\.\\d{2}\\.): arbeitet nach dem letzten Arbeitstag nicht mehr\\.$": "$1, $2: ไม่ได้ทำงานแล้วหลังวันทำงานสุดท้าย",
   "^(.+), (\\d{2}\\.\\d{2}\\.): an diesem Tag ist das Restaurant geschlossen\\.$": "$1, $2: ร้านปิดในวันนี้",
   "^(.+): hat im (\\S+) noch keinen Sonntag eingeteilt\\.$": "$1: ยังไม่มีวันอาทิตย์ในตารางเดือน $2",
+  "^(\\d{2}\\.\\d{2}\\.): (\\d+) Personen in Ferien \\((.+)\\), erlaubt sind (\\d+)\\.$": "$1: มีคนลาพักร้อน $2 คน ($3) อนุญาตได้ $4 คน",
 };
 
 /** The absence type inside a roster check (Ferien / Krank / Abwesend) is translated too. */

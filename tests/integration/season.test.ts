@@ -8,7 +8,7 @@ import { loadPrincipalForUser } from '@/server/auth/session';
 import { seedSampleData } from '@/server/seed/sample-data';
 import { applyPattern, fillMissingFromPatterns, getPattern, getSiteDays, savePattern, saveSiteDays } from '@/server/services/pattern-service';
 import { getCoverage, saveNeeds } from '@/server/services/coverage-service';
-import { deleteVacationRule, listSpecialDays, listVacationRules, saveSpecialDay, saveVacationRule } from '@/server/services/season-service';
+import { deleteVacationRule, getDailyVacationLimit, listSpecialDays, listVacationRules, saveDailyVacationLimit, saveSpecialDay, saveVacationRule } from '@/server/services/season-service';
 import { copyWeek, getAvailabilityMonth, getWeekView, requestAbsence, saveProfile, saveShift, submissionOverview } from '@/server/services/roster-service';
 import { fillGap, listGaps, publishMonth, suggestMonth, suggestWeek } from '@/server/services/suggest-service';
 import { createTestDatabase } from '../helpers/db';
@@ -75,6 +75,29 @@ describe('season: pattern, special days, vacation limits, suggestion', () => {
     const [rule] = await listVacationRules(db, 'winterthur');
     await deleteVacationRule(db, planner, rule!.id);
     expect(await listVacationRules(db, 'winterthur')).toHaveLength(0);
+  });
+
+  it('a standard limit per day applies all year; a period limit overrides it on its days', async () => {
+    await expect(saveDailyVacationLimit(db, a, 'winterthur', 1)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(saveDailyVacationLimit(db, planner, 'winterthur', -1)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    await saveDailyVacationLimit(db, planner, 'winterthur', 1);
+    expect(await getDailyVacationLimit(db, 'winterthur')).toBe(1);
+    await requestAbsence(db, a, { userId: a.userId, startDate: '2027-02-08', endDate: '2027-02-10', type: 'VACATION', note: null }, now);
+    await expect(requestAbsence(db, b, { userId: b.userId, startDate: '2027-02-10', endDate: '2027-02-11', type: 'VACATION', note: null }, now)).rejects.toThrow(/10\.02\.2027.*Standard-Limite/);
+    // a period with its own (higher) limit wins on its days
+    await saveVacationRule(db, planner, 'winterthur', { label: 'Sportferien', startDate: '2027-02-01', endDate: '2027-02-28', maxPeople: 2 });
+    await requestAbsence(db, b, { userId: b.userId, startDate: '2027-02-10', endDate: '2027-02-11', type: 'VACATION', note: null }, now);
+    const [rule] = await listVacationRules(db, 'winterthur');
+    await deleteVacationRule(db, planner, rule!.id);
+    // the Leitung may still enter holiday past the limit, but the week checks then warn
+    await requestAbsence(db, planner, { userId: a.userId, startDate: '2027-03-02', endDate: '2027-03-02', type: 'VACATION', note: null }, now);
+    await requestAbsence(db, planner, { userId: b.userId, startDate: '2027-03-02', endDate: '2027-03-03', type: 'VACATION', note: null }, now);
+    const warn = (await getWeekView(db, planner, 'winterthur', '2027-03-01')).violations.filter((v) => v.code === 'VACATION_LIMIT');
+    expect(warn).toHaveLength(1);
+    expect(warn[0]!.message).toMatch(/^02\.03\.: 2 Personen in Ferien \(.+, .+\), erlaubt sind 1\.$/);
+    await saveDailyVacationLimit(db, planner, 'winterthur', null);
+    expect(await getDailyVacationLimit(db, 'winterthur')).toBeNull();
+    expect((await getWeekView(db, planner, 'winterthur', '2027-03-01')).violations.some((v) => v.code === 'VACATION_LIMIT')).toBe(false);
   });
 
   it('suggests a draft week from need, offers and pattern, and reports gaps', async () => {

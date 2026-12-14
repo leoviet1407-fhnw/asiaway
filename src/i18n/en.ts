@@ -777,6 +777,12 @@ export const EN: Record<string, string> = {
   'Ferien-Limiten': 'Holiday limits',
   'In diesem Zeitraum dürfen höchstens so viele Personen gleichzeitig Ferien haben. Mitarbeiter können darüber hinaus nichts anfragen. Die Leitung kann Ferien trotzdem direkt eintragen.': 'In this period at most this many people may be on holiday at the same time. Staff cannot request more. The management can still enter holiday directly.',
   'Noch keine Limiten.': 'No limits yet.',
+  'Standard-Limite pro Tag': 'Standard limit per day',
+  'So viele Personen dürfen an jedem Tag des Jahres gleichzeitig Ferien haben. Ein Zeitraum unten mit eigener Limite gilt an seinen Tagen stattdessen. Leer lassen = keine Limite.': 'This many people may be on holiday on any day of the year. A period below with its own limit applies on its days instead. Leave empty = no limit.',
+  'Höchstens pro Tag': 'At most per day',
+  'Keine Standard-Limite.': 'No standard limit.',
+  'Höchstens {n} Personen pro Tag.': 'At most {n} people per day.',
+  'Standard-Limite': 'Standard limit',
   'Neujahr': 'New Year',
   'Berchtoldstag': 'Berchtoldstag',
   'Karfreitag': 'Good Friday',
@@ -1124,4 +1130,5 @@ export const PATTERNS: [RegExp, string][] = [
   [/^(.+), (\d{2}\.\d{2}\.): arbeitet nach dem letzten Arbeitstag nicht mehr\.$/, '$1, $2: no longer works after the last working day.'],
   [/^(.+), (\d{2}\.\d{2}\.): an diesem Tag ist das Restaurant geschlossen\.$/, '$1, $2: the restaurant is closed on this day.'],
   [/^(.+): hat im (\S+) noch keinen Sonntag eingeteilt\.$/, '$1: has no Sunday planned in $2 yet.'],
+  [/^(\d{2}\.\d{2}\.): (\d+) Personen in Ferien \((.+)\), erlaubt sind (\d+)\.$/, '$1: $2 people on holiday ($3); $4 are allowed.'],
 ];

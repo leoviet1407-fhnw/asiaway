@@ -6,9 +6,9 @@ import { swissHolidays } from '@/domain/season';
 import { formatDay, todayIso } from '@/lib/dates';
 import { requirePrincipal } from '@/server/auth/current';
 import { db } from '@/server/db';
-import { listSpecialDays, listVacationRules } from '@/server/services/season-service';
+import { getDailyVacationLimit, listSpecialDays, listVacationRules } from '@/server/services/season-service';
 import { getT } from '@/i18n/server';
-import { SpecialDayForm, RuleForm, SpecialRow, RuleRow } from './Forms';
+import { DailyLimitForm, SpecialDayForm, RuleForm, SpecialRow, RuleRow } from './Forms';
 
 export async function generateMetadata() {
   const t = await getT();
@@ -24,7 +24,7 @@ export default async function SeasonPage({ searchParams }: { searchParams: Promi
   const site = ROSTER_SITES.find((s) => s.id === params.site) ?? ROSTER_SITES.find((s) => s.id === 'winterthur')!;
   const today = todayIso();
   const year = Number(today.slice(0, 4));
-  const [days, rules] = await Promise.all([listSpecialDays(database, site.id, today, `${year + 1}-12-31`), listVacationRules(database, site.id)]);
+  const [days, rules, dailyMax] = await Promise.all([listSpecialDays(database, site.id, today, `${year + 1}-12-31`), listVacationRules(database, site.id), getDailyVacationLimit(database, site.id)]);
   const known = new Set(days.map((d) => d.date));
   const suggestions = [...swissHolidays(year), ...swissHolidays(year + 1)].filter((h) => h.date >= today && !known.has(h.date)).slice(0, 12);
 
@@ -58,6 +58,7 @@ export default async function SeasonPage({ searchParams }: { searchParams: Promi
       <section className="space-y-3">
         <h2 className="h-site">{t('Ferien-Limiten')}</h2>
         <p className="text-sm text-charcoal-muted">{t('In diesem Zeitraum dürfen höchstens so viele Personen gleichzeitig Ferien haben. Mitarbeiter können darüber hinaus nichts anfragen. Die Leitung kann Ferien trotzdem direkt eintragen.')}</p>
+        <DailyLimitForm key={`${site.id}-${dailyMax}`} site={site.id} max={dailyMax} />
         {rules.length === 0 ? (
           <p className="card text-sm text-charcoal-muted">{t('Noch keine Limiten.')}</p>
         ) : (

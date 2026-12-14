@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import { deleteSpecialDayAction, deleteVacationRuleAction, saveSpecialDayAction, saveVacationRuleAction } from '../../../actions';
+import { deleteSpecialDayAction, deleteVacationRuleAction, saveDailyVacationLimitAction, saveSpecialDayAction, saveVacationRuleAction } from '../../../actions';
 import { useT } from '@/i18n/client';
 
 function useRun() {
@@ -107,6 +107,27 @@ export function RuleForm({ site, year }: { site: string; year: number }) {
       </div>
       {error && <p role="alert" className="rounded-btn bg-danger-50 p-2 text-sm text-danger-500">{error}</p>}
       <button className="btn-primary" disabled={pending} onClick={() => run(() => saveVacationRuleAction(site, { label: f.label, startDate: f.start, endDate: f.end, maxPeople: Number(f.max) }), () => setF({ label: '', start: '', end: '', max: '2' }))}>{t('Speichern')}</button>
+    </div>
+  );
+}
+
+export function DailyLimitForm({ site, max }: { site: string; max: number | null }) {
+  const t = useT();
+  const { pending, error, run } = useRun();
+  const [value, setValue] = useState(max === null ? '' : String(max));
+  return (
+    <div className="card space-y-3">
+      <h3 className="text-lg">{t('Standard-Limite pro Tag')}</h3>
+      <p className="text-sm text-charcoal-muted">{t('So viele Personen dürfen an jedem Tag des Jahres gleichzeitig Ferien haben. Ein Zeitraum unten mit eigener Limite gilt an seinen Tagen stattdessen. Leer lassen = keine Limite.')}</p>
+      <p className="text-sm font-semibold text-navy">{max === null ? t('Keine Standard-Limite.') : t('Höchstens {n} Personen pro Tag.', { n: max })}</p>
+      <div className="flex items-end gap-2">
+        <div>
+          <label className="label" htmlFor="vr-daily">{t('Höchstens pro Tag')}</label>
+          <input id="vr-daily" inputMode="numeric" className="w-24" value={value} onChange={(e) => setValue(e.target.value)} />
+        </div>
+        <button className="btn-primary" disabled={pending} onClick={() => run(() => saveDailyVacationLimitAction(site, value))}>{t('Speichern')}</button>
+      </div>
+      {error && <p role="alert" className="rounded-btn bg-danger-50 p-2 text-sm text-danger-500">{error}</p>}
     </div>
   );
 }

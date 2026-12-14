@@ -34,7 +34,7 @@ import { saveMyOnboarding } from '@/server/services/onboarding-service';
 import { type OnboardingErrors, type OnboardingInput } from '@/domain/onboarding';
 import { deriveNeedsFromWeek, saveNeeds } from '@/server/services/coverage-service';
 import { applyPattern, fillMissingFromPatterns, savePattern, saveSiteDays } from '@/server/services/pattern-service';
-import { deleteSpecialDay, deleteVacationRule, saveSpecialDay, saveVacationRule } from '@/server/services/season-service';
+import { deleteSpecialDay, deleteVacationRule, saveDailyVacationLimit, saveSpecialDay, saveVacationRule } from '@/server/services/season-service';
 import { fillGap, publishMonth, suggestMonth, suggestWeek } from '@/server/services/suggest-service';
 import { decideChangeRequest, requestChange, withdrawChangeRequest, type ChangeKind } from '@/server/services/change-request-service';
 import {
@@ -1011,6 +1011,19 @@ export async function saveVacationRuleAction(siteId: string, input: { label: str
   try {
     const p = await requirePrincipal();
     await saveVacationRule(await db(), p, siteId, { label: input.label, startDate: input.startDate, endDate: input.endDate || input.startDate, maxPeople: Math.round(Number(input.maxPeople)) });
+    revalidatePath('/dienstplan', 'layout');
+    return { ok: true };
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    return await fail(error);
+  }
+}
+
+export async function saveDailyVacationLimitAction(siteId: string, max: string): Promise<ActionResult> {
+  try {
+    const p = await requirePrincipal();
+    const text = max.trim();
+    await saveDailyVacationLimit(await db(), p, siteId, text === '' ? null : Number(text));
     revalidatePath('/dienstplan', 'layout');
     return { ok: true };
   } catch (error) {
