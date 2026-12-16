@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { Principal } from '../../domain/roles';
-import { isAdmin, isOrderer, isPlanner } from '../../domain/roles';
+import { canSeeProject, isAdmin, isOrderer, isPlanner } from '../../domain/roles';
 import { db } from '../db';
 import { SESSION_COOKIE, principalFromToken } from './session';
 
@@ -34,5 +34,12 @@ export async function requireItemEditor(): Promise<Principal> {
 export async function requireAdmin(): Promise<Principal> {
   const p = await requirePrincipal();
   if (!isAdmin(p)) redirect('/');
+  return p;
+}
+
+/** The SumUp project tracker: admins and Xuan. */
+export async function requireProjectViewer(): Promise<Principal> {
+  const p = await requirePrincipal();
+  if (!canSeeProject(p)) redirect('/');
   return p;
 }

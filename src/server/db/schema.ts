@@ -500,3 +500,19 @@ export const oauthTokens = pgTable('oauth_tokens', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+// --- SumUp project tracker (admins and Xuan only) ---------------------------------------------
+export const projectTasks = pgTable('project_tasks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  phase: integer('phase').notNull(),
+  sort: integer('sort').notNull().default(0),
+  title: text('title').notNull(),
+  detail: text('detail').notNull().default(''),
+  approach: text('approach').notNull().default('APP'),
+  status: text('status').notNull().default('TODO'),
+  owner: text('owner').notNull().default(''),
+  dueDate: date('due_date', { mode: 'string' }),
+  note: text('note').notNull().default(''),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: uuid('updated_by'),
+});

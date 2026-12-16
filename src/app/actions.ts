@@ -78,6 +78,7 @@ import {
   syncReceiptLines,
   type SyncLine,
 } from '@/server/services/receiving-service';
+import { createProjectTask, deleteProjectTask, setProjectTaskStatus, updateProjectTask, type TaskInput } from '@/server/services/project-service';
 
 export type ActionResult<T = undefined> = { ok: true; value?: T } | { ok: false; error: string };
 
@@ -1111,4 +1112,50 @@ export async function disconnectAssistantsAction(): Promise<void> {
   const n = await revokeAll(database, p.userId);
   await audit(database, p.userId, 'mcp.disconnect', 'user', p.userId, { tokens: n });
   revalidatePath('/mehr');
+}
+
+// --- SumUp project tracker (admins and Xuan) ------------------------------------------------
+
+function taskInput(form: FormData): TaskInput {
+  const s = (k: string) => String(form.get(k) ?? '');
+  return { phase: Number(s('phase')), title: s('title'), detail: s('detail'), approach: s('approach'), status: s('status'), owner: s('owner'), dueDate: s('dueDate'), note: s('note') };
+}
+
+export async function saveProjectTaskAction(_prev: { error?: string; saved?: boolean } | undefined, form: FormData): Promise<{ error?: string; saved?: boolean }> {
+  try {
+    const p = await requirePrincipal();
+    const database = await db();
+    const id = String(form.get('id') ?? '');
+    if (id) await updateProjectTask(database, p, id, taskInput(form));
+    else await createProjectTask(database, p, taskInput(form));
+    revalidatePath('/projekt');
+    return { saved: true };
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    return { error: (await fail(error)).error };
+  }
+}
+
+export async function setProjectTaskStatusAction(id: string, status: string): Promise<ActionResult> {
+  try {
+    const p = await requirePrincipal();
+    await setProjectTaskStatus(await db(), p, id, status);
+    revalidatePath('/projekt');
+    return { ok: true };
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    return fail(error);
+  }
+}
+
+export async function deleteProjectTaskAction(id: string): Promise<ActionResult> {
+  try {
+    const p = await requirePrincipal();
+    await deleteProjectTask(await db(), p, id);
+    revalidatePath('/projekt');
+    return { ok: true };
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    return fail(error);
+  }
 }

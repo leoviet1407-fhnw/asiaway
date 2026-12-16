@@ -54,3 +54,11 @@ export function locationsFor<T extends { id: string }>(p: Principal, all: readon
 export function roleLabel(role: Role): string {
   return { STAFF: 'Mitarbeiter', ORDERER: 'Besteller', PLANNER: 'Planung', ADMIN: 'Admin' }[role];
 }
+
+/** Besides the admins, these logins see the SumUp project tracker (Xuan). */
+export const PROJECT_VIEWER_EMAILS: readonly string[] = ['xuan.truong@asiaway.ch'];
+
+/** The SumUp project tracker: admins and Xuan only. */
+export function canSeeProject(p: Principal): boolean {
+  return isAdmin(p) || PROJECT_VIEWER_EMAILS.includes(p.email.trim().toLowerCase());
+}

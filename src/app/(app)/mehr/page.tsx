@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { isAdmin, isOrderer, isPlanner } from '@/domain/roles';
+import { canSeeProject, isAdmin, isOrderer, isPlanner } from '@/domain/roles';
 import { Icon, type IconName } from '@/components/Icon';
 import { requirePrincipal } from '@/server/auth/current';
 import { logoutAction } from '../../actions';
@@ -20,6 +20,7 @@ export default async function MorePage() {
   const p = await requirePrincipal();
   const connections = await listConnections(await db(), p.userId);
   const items: { href: string; label: string; text: string; icon: IconName }[] = [
+    ...(canSeeProject(p) ? [{ href: '/projekt', label: t('Projekt SumUp'), text: t('Umstellung Hypersoft → SumUp: Aufgaben und Stand (nur Admin und Xuan)'), icon: 'check' as const }] : []),
     { href: '/artikel', label: t('Artikel'), text: t('Artikelliste, Barcodes, Preise'), icon: 'box' },
     ...(isOrderer(p) || isAdmin(p) ? [{ href: '/lieferanten', label: t('Lieferanten'), text: t('Kontakte, Liefertage, Mindestbestellung'), icon: 'truck' as const }] : []),
     { href: '/willkommen', label: t('Meine Angaben'), text: t('Adresse, Handy, IBAN, Notfallkontakt'), icon: 'file' as const },

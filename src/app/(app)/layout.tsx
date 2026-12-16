@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { isAdmin, isOrderer, roleLabel } from '@/domain/roles';
+import { canSeeProject, isAdmin, isOrderer, roleLabel } from '@/domain/roles';
 import { requirePrincipal } from '@/server/auth/current';
 import { db } from '@/server/db';
 import { listLocations } from '@/server/services/catalog-service';
@@ -29,6 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: '/artikel', label: t('Artikel'), icon: 'box' as const },
     ...(isOrderer(p) || isAdmin(p) ? [{ href: '/lieferanten', label: t('Lieferanten'), icon: 'truck' as const }] : []),
     ...(isAdmin(p) ? [{ href: '/konten', label: t('Konten'), icon: 'users' as const }] : []),
+    ...(canSeeProject(p) ? [{ href: '/projekt', label: t('Projekt SumUp'), icon: 'check' as const }] : []),
     { href: '/mehr', label: t('Mehr'), icon: 'more' as const },
   ];
   return (
