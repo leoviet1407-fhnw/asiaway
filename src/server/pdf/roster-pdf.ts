@@ -317,13 +317,13 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
   // ---- Page 2: plan by person ------------------------------------------------------------
   const guests = new Set(input.guests ?? []);
   const team = orderPeople(input.people).filter((p) => !guests.has(p.userId) || input.shifts.some((s) => s.userId === p.userId));
-  // a row for everyone who works (here or at the other site) or is away this week; the rest are named in one line
+  // a row for everyone on the team, also without a shift this week (their row shows dashes);
+  // such a row is a bit lower, so a full team still fits on one page
   const inWeek = (p: RosterPerson) =>
     input.shifts.some((s) => s.userId === p.userId) ||
     (input.elsewhere ?? []).some((s) => s.userId === p.userId) ||
     (input.absences ?? []).some((a) => a.userId === p.userId && a.startDate <= dates[6]! && a.endDate >= dates[0]!);
-  const byPerson = team.filter(inWeek);
-  const idle = team.filter((p) => !inWeek(p));
+  const byPerson = team;
   const minutesHere = (id: string) => input.shifts.filter((s) => s.userId === id).reduce((n, s) => n + shiftNetMinutes(s), 0);
   const elsewhereOf = (id: string) => (input.elsewhere ?? []).filter((s) => s.userId === id);
   // the weekly hours over every site: that is what the contract target is about
@@ -350,15 +350,28 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
       return y;
     };
     let y = headerFor(page);
-    for (const person of byPerson) {
-      const mine = input.shifts.filter((s) => s.userId === person.userId);
-      const cell = (d: string, lunch: boolean) => mine.filter((s) => s.date === d && isLunch(s.startMin) === lunch).sort((a, b) => a.startMin - b.startMin);
+    const cellsOf = (id: string) => {
+      const mine = input.shifts.filter((s) => s.userId === id);
+      return (d: string, lunch: boolean) => mine.filter((s) => s.date === d && isLunch(s.startMin) === lunch).sort((a, b) => a.startMin - b.startMin);
+    };
+    const hasNoteOf = (id: string) => elsewhereOf(id).length > 0 || absences.some((a) => a.userId === id && a.startDate <= dates[6]! && a.endDate >= dates[0]!);
+    const heightOf = (person: RosterPerson, compact: boolean) => {
+      if (!inWeek(person)) return compact ? 13 : 18; // no shift: a low row with dashes
+      const cell = cellsOf(person.userId);
       // a shift with a break needs a second line
       const most = Math.max(1, ...dates.flatMap((d) => [cell(d, true), cell(d, false)].map((l) => l.reduce((n, s) => n + (s.breakMin > 0 ? 1.45 : 1), 0))));
-      const abroad = elsewhereOf(person.userId);
       // a little taller when the hours box also says how much is worked at the other site
-      const hasNote = abroad.length > 0 || absences.some((a) => a.userId === person.userId && a.startDate <= dates[6]! && a.endDate >= dates[0]!);
-      const rowH = Math.max(hasNote ? 28 : 22, most * 9 + 8);
+      return compact ? Math.max(hasNoteOf(person.userId) ? 24 : 19, most * 8 + 6) : Math.max(hasNoteOf(person.userId) ? 28 : 22, most * 9 + 8);
+    };
+    // a large team gets slightly lower rows, so the table and its summary still fit on this page
+    const FOOTER = 180; // day totals, legend and the four summary columns
+    const compact = byPerson.reduce((n, x) => n + heightOf(x, false), 0) > y - bottom - FOOTER;
+    for (const person of byPerson) {
+      const mine = input.shifts.filter((s) => s.userId === person.userId);
+      const cell = cellsOf(person.userId);
+      const abroad = elsewhereOf(person.userId);
+      const hasNote = hasNoteOf(person.userId);
+      const rowH = heightOf(person, compact);
       if (y - rowH < bottom + 30) {
         page = newPage('Dienstplan · Mitarbeitende (Fortsetzung)');
         y = headerFor(page);
@@ -469,13 +482,6 @@ export async function renderRosterPdf(input: RosterPdfInput): Promise<Uint8Array
       lx += w + 4;
     }
     text(page, "Pause 30' = Pause in Minuten, nicht zeitlich festgelegt: jede Person nimmt sie, wann sie möchte. Die Pause ist in den Stunden schon abgezogen.", M, y - 25, 6.4, regular, MUTED);
-    if (idle.length > 0) {
-      const who = idle.map((p) => `${p.name} (${p.pensumPercent ? `${p.pensumPercent} %` : p.employmentType === 'MANAGEMENT' ? 'Leitung' : EMPLOYMENT_LABEL[p.employmentType]})`).join(', ');
-      // people with a Pensum and no shift are worth a second look, so the line is in the warning colour then
-      const warn = idle.some((p) => p.pensumPercent);
-      text(page, fit(`Diese Woche nicht eingeplant: ${who}`, regular, 6.8, W - 2 * M), M, y - 37, 6.8, regular, warn ? WARN : MUTED);
-      y -= 12;
-    }
 
     // What the Leitung wants to know at a glance, in four short columns
     y -= 44;
