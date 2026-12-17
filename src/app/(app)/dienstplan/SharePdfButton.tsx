@@ -1,0 +1,74 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useT } from '@/i18n/client';
+
+/**
+ * Shares the week's PDF as a file through the phone's own share menu (WhatsApp, Telegram, Mail, …):
+ * only the file goes out, no text and no link. Where a browser cannot share files, it downloads the
+ * PDF instead. The file is loaded in advance, because iPhones only allow sharing right after the tap.
+ */
+export function SharePdfButton({ url, fileName }: { url: string; fileName: string }) {
+  const t = useT();
+  const file = useRef<File | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'busy' | 'failed'>('loading');
+
+  const load = async (): Promise<File> => {
+    if (file.current) return file.current;
+    const res = await fetch(url, { credentials: 'same-origin' });
+    if (!res.ok) throw new Error(String(res.status));
+    file.current = new File([await res.blob()], fileName, { type: 'application/pdf' });
+    return file.current;
+  };
+
+  useEffect(() => {
+    file.current = null;
+    setState('loading');
+    load().then(
+      () => setState('ready'),
+      () => setState('failed'),
+    );
+    // a new week or site means a new file
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, fileName]);
+
+  const download = (f: File) => {
+    const href = URL.createObjectURL(f);
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = f.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(href), 10_000);
+  };
+
+  const share = async () => {
+    setState('busy');
+    try {
+      const f = await load();
+      if (navigator.canShare?.({ files: [f] })) {
+        try {
+          await navigator.share({ files: [f] });
+        } catch (e) {
+          // closing the share menu is not an error; anything else falls back to a download
+          if ((e as DOMException)?.name !== 'AbortError') download(f);
+        }
+      } else {
+        download(f);
+      }
+      setState('ready');
+    } catch {
+      setState('failed');
+    }
+  };
+
+  return (
+    <div className="space-y-1">
+      <button type="button" className="btn-primary w-full" disabled={state === 'loading' || state === 'busy'} onClick={share}>
+        {state === 'loading' ? t('PDF wird vorbereitet …') : t('PDF teilen (WhatsApp, Mail …)')}
+      </button>
+      {state === 'failed' && <p role="alert" className="text-sm text-danger-500">{t('Das PDF konnte nicht geladen werden. Bitte erneut versuchen.')}</p>}
+    </div>
+  );
+}
