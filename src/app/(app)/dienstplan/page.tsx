@@ -8,6 +8,7 @@ import { requirePrincipal } from '@/server/auth/current';
 import { db } from '@/server/db';
 import { getProfile, getWeekView, listMyShifts, sitesFor } from '@/server/services/roster-service';
 import { listGaps } from '@/server/services/suggest-service';
+import { Icon } from '@/components/Icon';
 import { GapPanel } from './GapPanel';
 import { SharePdfButton } from './SharePdfButton';
 import { CalendarConnect } from './CalendarConnect';
@@ -152,9 +153,12 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
           {planner && over && <p className="rounded-btn bg-navy-50 p-3 text-sm text-navy">{t('Diese Woche ist vorbei. Geleistete Stunden korrigieren Sie unter „Stunden“.')}</p>}
           {planner && !frozen && <GapPanel site={site.id} gaps={gaps} />}
           {view.status === 'PUBLISHED' && <SharePdfButton url={withBase(`/dienstplan/pdf?site=${site.id}&woche=${week}`)} fileName={`Asiaway-Service-${week}-${site.name}.pdf`} />}
-          <a href={withBase(`/dienstplan/pdf?site=${site.id}&woche=${week}`)} target="_blank" rel="noreferrer" className="btn-secondary">
-            {t('Plan als PDF (2 Seiten)')}
-          </a>
+          {/* a draft cannot be shared yet; the Leitung can still look at it as PDF before publishing */}
+          {view.status !== 'PUBLISHED' && planner && (
+            <a href={withBase(`/dienstplan/pdf?site=${site.id}&woche=${week}`)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm text-charcoal-muted hover:text-navy">
+              <Icon name="eye" className="h-4 w-4" /> {t('Entwurf als PDF ansehen')}
+            </a>
+          )}
         </>
       )}
     </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
 
 /**
@@ -65,7 +66,8 @@ export function SharePdfButton({ url, fileName }: { url: string; fileName: strin
 
   return (
     <div className="space-y-1">
-      <button type="button" className="btn-primary w-full" disabled={state === 'loading' || state === 'busy'} onClick={share}>
+      <button type="button" className="btn-primary flex w-full items-center justify-center gap-2" disabled={state === 'loading' || state === 'busy'} onClick={share}>
+        <Icon name="share" className="h-5 w-5" />
         {state === 'loading' ? t('PDF wird vorbereitet …') : t('PDF teilen (WhatsApp, Mail …)')}
       </button>
       {state === 'failed' && <p role="alert" className="text-sm text-danger-500">{t('Das PDF konnte nicht geladen werden. Bitte erneut versuchen.')}</p>}
