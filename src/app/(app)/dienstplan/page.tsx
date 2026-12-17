@@ -21,6 +21,24 @@ export async function generateMetadata() {
   return { title: t('Dienstplan') };
 }
 
+/**
+ * A short fingerprint of everything the PDF shows. When a shift, holiday or person changes, it
+ * changes too, so the share button loads the PDF again instead of sharing an old copy.
+ */
+function planVersion(view: { shifts: readonly { id: string; userId: string | null; date: string; startMin: number; endMin: number; breakMin: number; station: string; roleLabel: string | null }[]; absences: readonly { id?: string; userId: string; startDate: string; endDate: string; type: string }[]; people: readonly { userId: string; name: string }[]; elsewhere: readonly { id: string; date: string; startMin: number; endMin: number }[] }): string {
+  const text = [
+    ...view.shifts.map((s) => `${s.id}:${s.userId}:${s.date}:${s.startMin}:${s.endMin}:${s.breakMin}:${s.station}:${s.roleLabel ?? ''}`),
+    ...view.absences.map((a) => `a${a.id ?? ''}:${a.userId}:${a.startDate}:${a.endDate}:${a.type}`),
+    ...view.people.map((x) => `p${x.userId}:${x.name}`),
+    ...view.elsewhere.map((e) => `e${e.id}:${e.date}:${e.startMin}:${e.endMin}`),
+  ]
+    .sort()
+    .join('|');
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return `${text.length}-${(h >>> 0).toString(36)}`;
+}
+
 export default async function RosterPage({ searchParams }: { searchParams: Promise<{ site?: string; woche?: string }> }) {
   const t = await getT();
   const p = await requirePrincipal();
@@ -152,7 +170,7 @@ export default async function RosterPage({ searchParams }: { searchParams: Promi
           {planner && running && <p className="rounded-btn bg-navy-50 p-3 text-sm text-navy">{t('Laufende Woche: Schichten ab heute können Sie weiter ändern, auch wenn die Woche veröffentlicht ist. Vergangene Tage bleiben, wie sie waren.')}</p>}
           {planner && over && <p className="rounded-btn bg-navy-50 p-3 text-sm text-navy">{t('Diese Woche ist vorbei. Geleistete Stunden korrigieren Sie unter „Stunden“.')}</p>}
           {planner && !frozen && <GapPanel site={site.id} gaps={gaps} />}
-          {view.status === 'PUBLISHED' && <SharePdfButton url={withBase(`/dienstplan/pdf?site=${site.id}&woche=${week}`)} fileName={`Asiaway-Service-${week}-${site.name}.pdf`} />}
+          {view.status === 'PUBLISHED' && <SharePdfButton url={withBase(`/dienstplan/pdf?site=${site.id}&woche=${week}`)} fileName={`Asiaway-Service-${week}-${site.name}.pdf`} version={planVersion(view)} />}
           {/* a draft cannot be shared yet; the Leitung can still look at it as PDF before publishing */}
           {view.status !== 'PUBLISHED' && planner && (
             <a href={withBase(`/dienstplan/pdf?site=${site.id}&woche=${week}`)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm text-charcoal-muted hover:text-navy">

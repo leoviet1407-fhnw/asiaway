@@ -8,28 +8,42 @@ import { useT } from '@/i18n/client';
  * Shares the week's PDF as a file through the phone's own share menu (WhatsApp, Telegram, Mail, …):
  * only the file goes out, no text and no link. Where a browser cannot share files, it downloads the
  * PDF instead. The file is loaded in advance, because iPhones only allow sharing right after the tap.
+ * `version` changes whenever the plan changes (a shift added, a holiday entered …): the PDF is then
+ * loaded again, so the newest plan is shared. It is also reloaded when the page comes back into view.
  */
-export function SharePdfButton({ url, fileName }: { url: string; fileName: string }) {
+export function SharePdfButton({ url, fileName, version }: { url: string; fileName: string; version: string }) {
   const t = useT();
   const file = useRef<File | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'busy' | 'failed'>('loading');
 
   const load = async (): Promise<File> => {
     if (file.current) return file.current;
-    const res = await fetch(url, { credentials: 'same-origin' });
+    const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
     if (!res.ok) throw new Error(String(res.status));
     file.current = new File([await res.blob()], fileName, { type: 'application/pdf' });
     return file.current;
   };
 
-  useEffect(() => {
+  const reload = () => {
     file.current = null;
     setState('loading');
     load().then(
       () => setState('ready'),
       () => setState('failed'),
     );
-    // a new week or site means a new file
+  };
+
+  // a new week, site or any change to the plan means a new file
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(reload, [url, fileName, version]);
+
+  // the plan may have been changed on another device meanwhile
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState === 'visible') reload();
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, fileName]);
 
