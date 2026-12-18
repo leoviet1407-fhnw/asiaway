@@ -42,6 +42,11 @@ describe('SumUp project tracker', () => {
     const tasks = await listProjectTasks(db, admin);
     expect(tasks.length).toBeGreaterThan(25);
     expect(tasks.some((x) => x.title.includes('Printer routing Winterthur') && x.site === 'WINTERTHUR')).toBe(true);
+    const due = (title: string) => tasks.find((x) => x.title === title)?.dueDate;
+    expect(due('Hypersoft off')).toBe('2027-01-31');
+    expect(due('Test week Winterthur / Hyakai')).toBe('2027-01-31');
+    expect(due('Hyakai Italian tapas menu (EG)')).toBe('2027-01-15');
+    expect(due('Bar printer with SumUp')).toBe('2026-12-23');
     const xuan = { ...staff, email: 'xuan.truong@asiaway.ch' };
     const id = await createProjectTask(db, xuan, { phase: 1, site: 'WINTERTHUR', title: 'Order paper rolls', detail: '', approach: 'ORG', status: 'TODO', owner: 'Xuan', dueDate: '2027-01-20', note: '' });
     await setProjectTaskStatus(db, admin, id, 'DOING');
