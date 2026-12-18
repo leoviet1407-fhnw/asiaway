@@ -41,13 +41,13 @@ describe('SumUp project tracker', () => {
   it('comes with the plan and can be edited', async () => {
     const tasks = await listProjectTasks(db, admin);
     expect(tasks.length).toBeGreaterThan(25);
-    expect(tasks.some((x) => x.title.includes('Kitchen printer routing'))).toBe(true);
+    expect(tasks.some((x) => x.title.includes('Printer routing Winterthur') && x.site === 'WINTERTHUR')).toBe(true);
     const xuan = { ...staff, email: 'xuan.truong@asiaway.ch' };
-    const id = await createProjectTask(db, xuan, { phase: 1, title: 'Order paper rolls', detail: '', approach: 'ORG', status: 'TODO', owner: 'Xuan', dueDate: '2027-01-20', note: '' });
+    const id = await createProjectTask(db, xuan, { phase: 1, site: 'WINTERTHUR', title: 'Order paper rolls', detail: '', approach: 'ORG', status: 'TODO', owner: 'Xuan', dueDate: '2027-01-20', note: '' });
     await setProjectTaskStatus(db, admin, id, 'DOING');
-    await updateProjectTask(db, admin, id, { phase: 1, title: 'Order paper rolls', detail: '', approach: 'ORG', status: 'DONE', owner: 'Xuan', dueDate: '', note: 'done' });
+    await updateProjectTask(db, admin, id, { phase: 1, site: 'WINTERTHUR', title: 'Order paper rolls', detail: '', approach: 'ORG', status: 'DONE', owner: 'Xuan', dueDate: '', note: 'done' });
     const row = (await listProjectTasks(db, admin)).find((x) => x.id === id)!;
-    expect(row).toMatchObject({ status: 'DONE', dueDate: null, note: 'done' });
+    expect(row).toMatchObject({ site: 'WINTERTHUR', status: 'DONE', dueDate: null, note: 'done' });
     await expect(setProjectTaskStatus(db, admin, id, 'NOPE')).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
     await deleteProjectTask(db, admin, id);
     expect((await listProjectTasks(db, admin)).some((x) => x.id === id)).toBe(false);

@@ -506,6 +506,7 @@ export const projectTasks = pgTable('project_tasks', {
   id: uuid('id').primaryKey().defaultRandom(),
   phase: integer('phase').notNull(),
   sort: integer('sort').notNull().default(0),
+  site: text('site').notNull().default('BOTH'),
   title: text('title').notNull(),
   detail: text('detail').notNull().default(''),
   approach: text('approach').notNull().default('APP'),

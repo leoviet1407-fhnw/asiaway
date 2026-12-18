@@ -24,8 +24,20 @@ export default async function ProjectPage() {
     <div className="mx-auto max-w-4xl space-y-4">
       <div>
         <h1 className="text-2xl">{t('Projekt: Hypersoft → SumUp')}</h1>
-        <p className="text-sm text-charcoal-muted">{t('Umstellung der Kasse, Start in Winterthur. Nur Admin und Xuan sehen diese Seite.')}</p>
+        <p className="text-sm text-charcoal-muted">{t('Umstellung der Kasse in beiden Restaurants parallel. Nur Admin und Xuan sehen diese Seite.')}</p>
       </div>
+      <section className="grid gap-2 sm:grid-cols-2">
+        <div className="card space-y-1">
+          <div className="font-semibold text-navy">{t('Oerlikon · Asiaway')}</div>
+          <p className="text-sm">{t('Eine asiatische Küche (Thai und Vietnamesisch).')}</p>
+          <p className="text-sm">{t('Montag nur Vietnamesisch, Dienstag nur Thai, Mittwoch bis Sonntag beides.')}</p>
+        </div>
+        <div className="card space-y-1">
+          <div className="font-semibold text-navy">{t('Winterthur · Hyakai')}</div>
+          <p className="text-sm">{t('EG: italienische Tapas, eigene Küche.')}</p>
+          <p className="text-sm">{t('OG: asiatisches Restaurant, Thai und Vietnamesisch aus einer Küche.')}</p>
+        </div>
+      </section>
       <section className="card space-y-3">
         <div className="flex items-baseline justify-between gap-3">
           <span className="font-semibold text-navy">{t('Fortschritt')}</span>

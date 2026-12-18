@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { APPROACHES, APPROACH_LABEL, TASK_STATUSES, TASK_STATUS_LABEL, type Approach, type TaskStatus } from '@/domain/project';
+import { APPROACHES, APPROACH_LABEL, PROJECT_SITES, PROJECT_SITE_LABEL, TASK_STATUSES, TASK_STATUS_LABEL, type Approach, type ProjectSite, type TaskStatus } from '@/domain/project';
 import type { ProjectTask } from '@/server/services/project-service';
 import { deleteProjectTaskAction, saveProjectTaskAction, setProjectTaskStatusAction } from '../../actions';
 import { useT } from '@/i18n/client';
@@ -16,6 +16,12 @@ const STATUS_STYLE: Record<TaskStatus, string> = {
   DONE: 'bg-ok-50 text-ok-500',
 };
 
+const SITE_STYLE: Record<ProjectSite, string> = {
+  BOTH: 'bg-surface-sunken text-charcoal',
+  OERLIKON: 'bg-brand-50 text-brand-700',
+  WINTERTHUR: 'bg-navy text-white',
+};
+
 const APPROACH_STYLE: Record<Approach, string> = {
   SUMUP: 'bg-ok-50 text-ok-500',
   VERIFY: 'bg-warn-50 text-warn-500',
@@ -27,8 +33,24 @@ const APPROACH_STYLE: Record<Approach, string> = {
 export function ProjectBoard({ tasks, phases, today }: { tasks: ProjectTask[]; phases: readonly Phase[]; today: string }) {
   const t = useT();
   const [hideDone, setHideDone] = useState(false);
+  const [site, setSite] = useState<'ALL' | ProjectSite>('ALL');
+  // A restaurant's view shows its own tasks and those for both.
+  const forSite = (x: ProjectTask) => site === 'ALL' || x.site === site || x.site === 'BOTH';
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Restaurant')}>
+        {(['ALL', 'OERLIKON', 'WINTERTHUR'] as const).map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => setSite(s)}
+            aria-pressed={site === s}
+            className={`rounded-full px-3 py-1.5 text-sm font-semibold ${site === s ? 'bg-navy text-white' : 'border border-surface-line bg-white text-navy'}`}
+          >
+            {s === 'ALL' ? t('Alle') : t(PROJECT_SITE_LABEL[s])}
+          </button>
+        ))}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5 text-xs">
           {APPROACHES.map((a) => (
@@ -43,7 +65,7 @@ export function ProjectBoard({ tasks, phases, today }: { tasks: ProjectTask[]; p
         </label>
       </div>
       {phases.map((ph) => {
-        const all = tasks.filter((x) => x.phase === ph.phase);
+        const all = tasks.filter((x) => x.phase === ph.phase && forSite(x));
         const shown = hideDone ? all.filter((x) => x.status !== 'DONE') : all;
         const done = all.filter((x) => x.status === 'DONE').length;
         return (
@@ -117,6 +139,7 @@ function TaskRow({ task, phases, today }: { task: ProjectTask; phases: readonly 
         </select>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <span className={`chip ${SITE_STYLE[task.site]}`}>{t(PROJECT_SITE_LABEL[task.site])}</span>
         <span className={`chip ${APPROACH_STYLE[task.approach]}`}>{t(APPROACH_LABEL[task.approach])}</span>
         {task.owner && <span className="chip bg-navy-50 text-navy">{task.owner}</span>}
         {task.dueDate && (
@@ -189,6 +212,16 @@ function TaskForm({ task, phase, phases, onDone }: { task?: ProjectTask; phase: 
           {phases.map((ph) => (
             <option key={ph.phase} value={ph.phase}>
               {ph.phase}. {t(ph.title)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="label">{t('Restaurant')}</label>
+        <select name="site" defaultValue={task?.site ?? 'BOTH'} className="w-full">
+          {PROJECT_SITES.map((s) => (
+            <option key={s} value={s}>
+              {t(PROJECT_SITE_LABEL[s])}
             </option>
           ))}
         </select>

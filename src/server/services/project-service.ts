@@ -4,12 +4,13 @@ import { DomainError } from '../../domain/errors';
 import type { AppDatabase } from '../db/client';
 import { projectTasks } from '../db/schema';
 import { audit } from '../audit';
-import { APPROACHES, PROJECT_PHASES, TASK_STATUSES, type Approach, type TaskStatus } from '../../domain/project';
+import { APPROACHES, PROJECT_PHASES, PROJECT_SITES, TASK_STATUSES, type Approach, type ProjectSite, type TaskStatus } from '../../domain/project';
 
 export interface ProjectTask {
   id: string;
   phase: number;
   sort: number;
+  site: ProjectSite;
   title: string;
   detail: string;
   approach: Approach;
@@ -22,6 +23,7 @@ export interface ProjectTask {
 
 export interface TaskInput {
   phase: number;
+  site: string;
   title: string;
   detail: string;
   approach: string;
@@ -39,12 +41,14 @@ function clean(input: TaskInput) {
   const title = input.title.trim();
   if (!title) throw new DomainError('VALIDATION_FAILED', 'Titel fehlt.');
   if (!PROJECT_PHASES.some((ph) => ph.phase === input.phase)) throw new DomainError('VALIDATION_FAILED', 'Phase ungültig.');
+  if (!(PROJECT_SITES as readonly string[]).includes(input.site)) throw new DomainError('VALIDATION_FAILED', 'Restaurant ungültig.');
   if (!(APPROACHES as readonly string[]).includes(input.approach)) throw new DomainError('VALIDATION_FAILED', 'Art ungültig.');
   if (!(TASK_STATUSES as readonly string[]).includes(input.status)) throw new DomainError('VALIDATION_FAILED', 'Status ungültig.');
   const due = input.dueDate.trim();
   if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new DomainError('VALIDATION_FAILED', 'Datum ungültig.');
   return {
     phase: input.phase,
+    site: input.site,
     title: title.slice(0, 200),
     detail: input.detail.trim().slice(0, 2000),
     approach: input.approach,
@@ -62,6 +66,7 @@ export async function listProjectTasks(db: AppDatabase, p: Principal): Promise<P
     id: r.id,
     phase: r.phase,
     sort: r.sort,
+    site: r.site as ProjectSite,
     title: r.title,
     detail: r.detail,
     approach: r.approach as Approach,

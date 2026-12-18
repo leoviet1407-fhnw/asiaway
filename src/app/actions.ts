@@ -1118,7 +1118,7 @@ export async function disconnectAssistantsAction(): Promise<void> {
 
 function taskInput(form: FormData): TaskInput {
   const s = (k: string) => String(form.get(k) ?? '');
-  return { phase: Number(s('phase')), title: s('title'), detail: s('detail'), approach: s('approach'), status: s('status'), owner: s('owner'), dueDate: s('dueDate'), note: s('note') };
+  return { phase: Number(s('phase')), site: s('site') || 'BOTH', title: s('title'), detail: s('detail'), approach: s('approach'), status: s('status'), owner: s('owner'), dueDate: s('dueDate'), note: s('note') };
 }
 
 export async function saveProjectTaskAction(_prev: { error?: string; saved?: boolean } | undefined, form: FormData): Promise<{ error?: string; saved?: boolean }> {
